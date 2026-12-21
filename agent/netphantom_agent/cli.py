@@ -15,7 +15,7 @@ from netphantom_agent.buffer import OfflineRingBuffer
 from netphantom_agent.config import load_agent_config
 from netphantom_agent.errors import AgentConfigError, AgentError, ExitCode
 from netphantom_agent.lifecycle import AgentLifecycleManager
-from netphantom_agent.logging import configure_agent_logging
+from netphantom_agent.logging import configure_agent_logging, scrub_secrets
 from netphantom_agent.metrics import SystemMetricsCollector
 from netphantom_agent.platform import PlatformNetworkAdapter, create_platform_adapter
 from netphantom_agent.probes import NetworkDiagnosticProbeCollector
@@ -153,6 +153,7 @@ def main(
     err = stderr or sys.stderr
     parser = build_argument_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
+    known_secrets: tuple[str, ...] = ()
 
     try:
         config = load_agent_config(
@@ -160,10 +161,11 @@ def main(
             env_file=args.env_file,
             cli_overrides=_build_cli_overrides(args),
         )
+        known_secrets = (config.agent_token.get_secret_value(),)
         logger = configure_agent_logging(
             level=config.log_level,
             log_format=config.log_format,
-            secrets=(config.agent_token.get_secret_value(),),
+            secrets=known_secrets,
             stream=err,
         )
         resolved_adapter = adapter or create_platform_adapter()
@@ -254,10 +256,12 @@ def main(
         return int(ExitCode.OK)
 
     except AgentError as exc:
-        err.write(f"ERROR [{exc.exit_code.name}]: {exc}\n")
+        err.write(f"ERROR [{exc.exit_code.name}]: {scrub_secrets(str(exc), known_secrets)}\n")
         return int(exc.exit_code)
     except KeyboardInterrupt:
         return int(ExitCode.OK)
     except Exception as exc:
-        err.write(f"ERROR [RUNTIME_ERROR]: Unexpected failure: {exc}\n")
+        err.write(
+            f"ERROR [RUNTIME_ERROR]: Unexpected failure: {scrub_secrets(str(exc), known_secrets)}\n"
+        )
         return int(ExitCode.RUNTIME_ERROR)

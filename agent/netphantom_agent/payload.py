@@ -49,13 +49,43 @@ def build_heartbeat_payload(
     }
 
 
+_LOOPBACK_MARKERS = ("loopback", "lo", "lo0")
+_VIRTUAL_MARKERS = ("vmware", "vmnet", "vethernet", "wsl", "virtualbox", "hyper-v", "docker")
+
+
+def _is_loopback_name(name: str) -> bool:
+    lower = name.strip().lower()
+    return lower in _LOOPBACK_MARKERS or "loopback" in lower
+
+
+def _is_virtual_name(name: str) -> bool:
+    lower = name.strip().lower()
+    return any(marker in lower for marker in _VIRTUAL_MARKERS)
+
+
+def _select_primary_interface(snapshot: SystemMetricsSnapshot) -> Any:
+    """Select the primary non-loopback active uplink interface (never Loopback Pseudo-Interface)."""
+    up_non_loopback = [
+        nic for nic in snapshot.interfaces if nic.is_up is True and not _is_loopback_name(nic.name)
+    ]
+    if not up_non_loopback:
+        return None
+    physical = [nic for nic in up_non_loopback if not _is_virtual_name(nic.name)]
+    candidates = physical or up_non_loopback
+    return max(
+        candidates,
+        key=lambda n: ((n.rx_kbps or 0.0) + (n.tx_kbps or 0.0), n.speed_mbps or 0),
+    )
+
+
 def map_system_snapshot_to_record(snapshot: SystemMetricsSnapshot) -> dict[str, Any]:
     """Map a real OS SystemMetricsSnapshot into a TelemetryRecordIn dict (without fake RTTs)."""
-    rx_values = [nic.rx_kbps for nic in snapshot.interfaces if nic.rx_kbps is not None]
-    tx_values = [nic.tx_kbps for nic in snapshot.interfaces if nic.tx_kbps is not None]
+    non_loopback = [nic for nic in snapshot.interfaces if not _is_loopback_name(nic.name)]
+    rx_values = [nic.rx_kbps for nic in non_loopback if nic.rx_kbps is not None]
+    tx_values = [nic.tx_kbps for nic in non_loopback if nic.tx_kbps is not None]
     err_values = [
         (nic.errin or 0) + (nic.errout or 0) + (nic.dropin or 0) + (nic.dropout or 0)
-        for nic in snapshot.interfaces
+        for nic in non_loopback
         if any(v is not None for v in (nic.errin, nic.errout, nic.dropin, nic.dropout))
     ]
 
@@ -63,7 +93,7 @@ def map_system_snapshot_to_record(snapshot: SystemMetricsSnapshot) -> dict[str, 
     throughput_tx = round(sum(tx_values), 3) if tx_values else None
     interface_errors = sum(err_values) if err_values else None
 
-    primary_nic = next((nic for nic in snapshot.interfaces if nic.is_up is True), None)
+    primary_nic = _select_primary_interface(snapshot)
 
     probe_details: dict[str, Any] = {
         "collector": "system_metrics",

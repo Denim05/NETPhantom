@@ -227,11 +227,14 @@ class OfflineRingBuffer:
                     target.unlink(missing_ok=True)
 
     def _apply_safe_permissions(self) -> None:
-        if sys.platform != "win32" and self._db_path.exists():
-            try:
-                os.chmod(self._db_path, 0o600)
-            except OSError:
-                pass
+        if sys.platform != "win32":
+            for suffix in ("", "-wal", "-shm"):
+                target = Path(f"{self._db_path}{suffix}")
+                if target.exists():
+                    try:
+                        os.chmod(target, 0o600)
+                    except OSError:
+                        pass
 
     def _require_conn(self) -> sqlite3.Connection:
         if self._conn is None:
