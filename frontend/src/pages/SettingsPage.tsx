@@ -33,6 +33,7 @@ import { Badge, ProvenanceBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelBody, PanelHeader, PanelTitle } from "@/components/ui/card";
 import { FormField, Input } from "@/components/ui/input";
+import { Pagination } from "@/components/ui/pagination";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   EmptyState,
@@ -71,6 +72,8 @@ export function SettingsPage() {
   const pushToast = useUiStore((s) => s.pushToast);
   const setTableDensity = useUiStore((s) => s.setTableDensity);
   const setReducedMotion = useUiStore((s) => s.setReducedMotion);
+  const solidSurfaces = useUiStore((s) => s.solidSurfaces);
+  const setSolidSurfaces = useUiStore((s) => s.setSolidSurfaces);
   const setTimezone = useUiStore((s) => s.setTimezone);
   const setMaskMacAddresses = useUiStore((s) => s.setMaskMacAddresses);
   const tableDensity = useUiStore((s) => s.tableDensity);
@@ -80,6 +83,8 @@ export function SettingsPage() {
   const [enrollOpen, setEnrollOpen] = React.useState(false);
   const [revokeTarget, setRevokeTarget] = React.useState<AgentSummaryResponse | null>(null);
   const [auditFilter, setAuditFilter] = React.useState("");
+  const [auditPage, setAuditPage] = React.useState(1);
+  const [auditPageSize, setAuditPageSize] = React.useState(20);
 
   const canModifySettings = Boolean(session?.permissions.can_modify_settings);
   const canAccessReal = Boolean(session?.permissions.can_access_real_agents);
@@ -105,8 +110,13 @@ export function SettingsPage() {
   });
 
   const auditQuery = useQuery({
-    queryKey: ["audit-logs", auditFilter],
-    queryFn: () => api.listAuditLogs({ action: auditFilter || undefined, limit: 50, offset: 0 }),
+    queryKey: ["audit-logs", auditFilter, auditPage, auditPageSize],
+    queryFn: () =>
+      api.listAuditLogs({
+        action: auditFilter || undefined,
+        limit: auditPageSize,
+        offset: (auditPage - 1) * auditPageSize,
+      }),
     enabled: canViewAudit && section === "audit",
     staleTime: 10_000,
   });
@@ -554,6 +564,22 @@ export function SettingsPage() {
                       <div className="flex items-center justify-between gap-4">
                         <div>
                           <div className="text-[13px] font-medium text-[var(--text-primary)]">
+                            Solid Surfaces — Reduce Transparency (ADR-020)
+                          </div>
+                          <div className="text-[12px] text-[var(--text-muted)]">
+                            Replaces Phantom Glass backdrop blur with solid obsidian surfaces on this browser.
+                          </div>
+                        </div>
+                        <Switch
+                          aria-label="Toggle solid surfaces"
+                          checked={solidSurfaces}
+                          onCheckedChange={setSolidSurfaces}
+                        />
+                      </div>
+
+                      <div className="flex items-center justify-between gap-4">
+                        <div>
+                          <div className="text-[13px] font-medium text-[var(--text-primary)]">
                             Mask Hardware MAC Addresses
                           </div>
                           <div className="text-[12px] text-[var(--text-muted)]">
@@ -612,7 +638,10 @@ export function SettingsPage() {
                       <Input
                         mono
                         value={auditFilter}
-                        onChange={(e) => setAuditFilter(e.target.value)}
+                        onChange={(e) => {
+                          setAuditFilter(e.target.value);
+                          setAuditPage(1);
+                        }}
                         placeholder="Filter by action (e.g. LOGIN_SUCCEEDED, AGENT_ENROLLED)..."
                         aria-label="Filter audit logs by action"
                         className="max-w-[360px]"
@@ -630,36 +659,49 @@ export function SettingsPage() {
                         onRetry={() => void auditQuery.refetch()}
                       />
                     ) : (
-                      <TableContainer>
-                        <Table>
-                          <TableHead>
-                            <tr>
-                              <TableHeaderCell>Timestamp</TableHeaderCell>
-                              <TableHeaderCell>Action</TableHeaderCell>
-                              <TableHeaderCell>Actor</TableHeaderCell>
-                              <TableHeaderCell>Resource</TableHeaderCell>
-                            </tr>
-                          </TableHead>
-                          <TableBody>
-                            {(auditQuery.data?.items ?? []).map((entry) => (
-                              <TableRow key={entry.id}>
-                                <TableCell density={tableDensity} mono>
-                                  {formatTimestamp(entry.created_at, timezone)}
-                                </TableCell>
-                                <TableCell density={tableDensity}>
-                                  <Badge variant="rcode">{entry.action}</Badge>
-                                </TableCell>
-                                <TableCell density={tableDensity} mono>
-                                  {entry.actor_type}
-                                </TableCell>
-                                <TableCell density={tableDensity} mono>
-                                  {entry.resource_type}
-                                </TableCell>
-                              </TableRow>
-                            ))}
-                          </TableBody>
-                        </Table>
-                      </TableContainer>
+                      <div className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-subtle)]">
+                        <TableContainer className="rounded-none border-0">
+                          <Table>
+                            <TableHead>
+                              <tr>
+                                <TableHeaderCell>Timestamp</TableHeaderCell>
+                                <TableHeaderCell>Action</TableHeaderCell>
+                                <TableHeaderCell>Actor</TableHeaderCell>
+                                <TableHeaderCell>Resource</TableHeaderCell>
+                              </tr>
+                            </TableHead>
+                            <TableBody>
+                              {(auditQuery.data?.items ?? []).map((entry) => (
+                                <TableRow key={entry.id}>
+                                  <TableCell density={tableDensity} mono>
+                                    {formatTimestamp(entry.created_at, timezone)}
+                                  </TableCell>
+                                  <TableCell density={tableDensity}>
+                                    <Badge variant="rcode">{entry.action}</Badge>
+                                  </TableCell>
+                                  <TableCell density={tableDensity} mono>
+                                    {entry.actor_type}
+                                  </TableCell>
+                                  <TableCell density={tableDensity} mono>
+                                    {entry.resource_type}
+                                  </TableCell>
+                                </TableRow>
+                              ))}
+                            </TableBody>
+                          </Table>
+                        </TableContainer>
+                        <Pagination
+                          page={auditPage}
+                          pageSize={auditPageSize}
+                          totalItems={auditQuery.data?.total ?? 0}
+                          onPageChange={setAuditPage}
+                          onPageSizeChange={(nextSize) => {
+                            setAuditPageSize(nextSize);
+                            setAuditPage(1);
+                          }}
+                          loading={auditQuery.isFetching}
+                        />
+                      </div>
                     )}
                   </>
                 )}

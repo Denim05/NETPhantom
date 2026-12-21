@@ -15,7 +15,7 @@ export const DropdownMenuContent = React.forwardRef<
       sideOffset={sideOffset}
       collisionPadding={collisionPadding}
       className={cn(
-        "z-50 min-w-[200px] overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-elevated)] p-1 text-[var(--text-primary)] shadow-[var(--shadow-popover)]",
+        "glass-l3 z-50 min-w-[200px] overflow-hidden rounded-[var(--radius-lg)] border p-1 text-[var(--text-primary)]",
         className,
       )}
       {...props}

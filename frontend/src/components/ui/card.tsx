@@ -1,17 +1,38 @@
 import * as React from "react";
 import { cn } from "@/lib/cn";
+import { GlassSurface } from "./glass-surface";
 
 export interface PanelProps extends React.HTMLAttributes<HTMLDivElement> {
   /** Optional 2px top provenance border rail per docs/design/04_INFORMATION_ARCHITECTURE.md */
   provenanceRail?: "real" | "simulated" | "demo" | "none";
+  /**
+   * Surface mode per UX-DEC-04 / ADR-020:
+   * Defaults strictly to "solid" so tables, chart wells, inputs, and Tier 1 evidence
+   * never accidentally inherit backdrop-filter blur.
+   */
+  surface?: "solid" | "glass-l1" | "glass-l2";
 }
 
 export function Panel({
   className,
   provenanceRail = "none",
+  surface = "solid",
   children,
   ...props
 }: PanelProps) {
+  if (surface === "glass-l1" || surface === "glass-l2") {
+    return (
+      <GlassSurface
+        level={surface === "glass-l1" ? 1 : 2}
+        provenanceSheen={provenanceRail}
+        className={cn("print-panel", className)}
+        {...props}
+      >
+        {children}
+      </GlassSurface>
+    );
+  }
+
   return (
     <div
       className={cn(

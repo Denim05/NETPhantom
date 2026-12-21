@@ -20,6 +20,8 @@ import { MetricStrip } from "@/components/ui/metric-strip";
 import { MilestoneReadinessBanner, PermissionGate } from "@/components/ui/state-panels";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TelemetryChartFrame } from "@/components/ui/telemetry-chart-frame";
+import { TimeRangeControl, type CustomTimeRange } from "@/components/ui/time-range-control";
+import { useUiStore } from "@/stores/ui-store";
 
 export function AnalyticsReportsPage() {
   const navigate = useNavigate();
@@ -27,6 +29,10 @@ export function AnalyticsReportsPage() {
   const logoutMutation = useLogoutMutation();
 
   const canAccessReal = Boolean(session?.permissions.can_access_real_agents);
+  const timeWindow = useUiStore((s) => s.timeWindow);
+  const setTimeWindow = useUiStore((s) => s.setTimeWindow);
+  const timezone = useUiStore((s) => s.timezone);
+  const [customRange, setCustomRange] = React.useState<CustomTimeRange | null>(null);
   const [sourceTab, setSourceTab] = React.useState<DataSourceType>(
     canAccessReal ? "REAL_AGENT" : "SIMULATED_ENGINE",
   );
@@ -44,10 +50,20 @@ export function AnalyticsReportsPage() {
         badge={<ProvenanceBadge source={sourceTab} size="sm" />}
         subtitle="Strictly non-blended percentile reliability trends (p50/p95/p99) and evidence-backed Markdown, JSON, and print-to-PDF diagnostic reports."
         actions={
-          <Button variant="secondary" size="sm" onClick={() => setExportOpen(true)}>
-            <FileDown className="h-3.5 w-3.5" aria-hidden="true" />
-            Export Report Preview
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <TimeRangeControl
+              value={timeWindow}
+              onChange={setTimeWindow}
+              timezone={timezone}
+              allowCustomRange
+              customRange={customRange}
+              onCustomRangeChange={setCustomRange}
+            />
+            <Button variant="secondary" size="sm" onClick={() => setExportOpen(true)}>
+              <FileDown className="h-3.5 w-3.5" aria-hidden="true" />
+              Export Report Preview
+            </Button>
+          </div>
         }
       />
 

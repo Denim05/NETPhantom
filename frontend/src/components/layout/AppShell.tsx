@@ -198,7 +198,7 @@ export function AppShell({ session }: AppShellProps) {
   );
 
   return (
-    <div className="flex min-h-screen flex-col bg-[var(--bg-app)] text-[var(--text-primary)]">
+    <div className="bg-ambient-field flex min-h-screen flex-col text-[var(--text-primary)]">
       <a href="#main-content" className="skip-link">
         Skip to main content
       </a>
@@ -302,10 +302,10 @@ export function AppShell({ session }: AppShellProps) {
 
         {/* Main Column */}
         <div className="flex min-w-0 flex-1 flex-col">
-          {/* Top Utility Header (52px desktop / 56px mobile) */}
+          {/* Top Utility Header (52px desktop / 56px mobile — Glass Level 1 per UX-DEC-04) */}
           <header
             className={cn(
-              "no-print sticky z-30 flex h-[56px] lg:h-[52px] items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/95 px-3 backdrop-blur-sm sm:px-5",
+              "glass-l1 no-print sticky z-30 flex h-[56px] lg:h-[52px] items-center justify-between gap-2 rounded-none border-x-0 border-t-0 border-b px-3 sm:px-5",
               isDemo ? "top-[32px]" : "top-0",
             )}
           >
@@ -612,10 +612,10 @@ export function AppShell({ session }: AppShellProps) {
         </DrawerContent>
       </Dialog>
 
-      {/* Mobile Bottom Quick Navigation Bar (< 768px, 56px height, >=48px touch targets) */}
+      {/* Mobile Bottom Quick Navigation Bar (< 768px, 56px height, Glass Level 1 capped at 10px blur) */}
       <nav
         aria-label="Mobile quick navigation"
-        className="no-print fixed inset-x-0 bottom-0 z-30 flex h-[56px] items-stretch border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/95 backdrop-blur-sm md:hidden"
+        className="glass-l1 no-print fixed inset-x-0 bottom-0 z-30 flex h-[56px] items-stretch rounded-none border-x-0 border-b-0 border-t md:hidden"
       >
         {MOBILE_QUICK_NAV_IDS.map((id) => {
           const item = NAV_ITEMS.find((n) => n.id === id)!;

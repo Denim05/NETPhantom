@@ -29,7 +29,7 @@ export function Toaster() {
             role={isAlert ? "alert" : "status"}
             aria-live={isAlert ? "assertive" : "polite"}
             className={cn(
-              "pointer-events-auto flex items-start gap-2.5 rounded-[var(--radius-lg)] border bg-[var(--bg-elevated)] px-3.5 py-3 shadow-[var(--shadow-popover)]",
+              "glass-l3 pointer-events-auto flex items-start gap-2.5 rounded-[var(--radius-lg)] border px-3.5 py-3",
               toast.variant === "success" && "border-[#10b981]/60",
               toast.variant === "warning" && "border-[#f59e0b]/60",
               toast.variant === "error" && "border-[#ef4444]/70",

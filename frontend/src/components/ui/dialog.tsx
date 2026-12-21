@@ -37,7 +37,7 @@ export const DialogContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed left-1/2 top-1/2 z-50 flex max-h-[85vh] w-[calc(100vw-24px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-[var(--shadow-modal)]",
+        "glass-l3 fixed left-1/2 top-1/2 z-50 flex max-h-[85vh] w-[calc(100vw-24px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[var(--radius-2xl)] border text-[var(--text-primary)]",
         size === "sm" && "max-w-[440px]",
         size === "md" && "max-w-[540px]",
         size === "lg" && "max-w-[740px]",
@@ -76,11 +76,11 @@ export const DrawerContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed z-50 flex flex-col border-[var(--border-default)] bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-[var(--shadow-modal)]",
+        "fixed z-50 flex flex-col text-[var(--text-primary)]",
         side === "left" &&
-          "inset-y-0 left-0 w-[280px] max-w-[85vw] border-r bg-[var(--bg-sidebar)]",
+          "glass-l1 inset-y-0 left-0 w-[280px] max-w-[85vw] border-r",
         side === "right" &&
-          "inset-x-0 bottom-0 max-h-[85vh] rounded-t-[var(--radius-xl)] border-t md:inset-y-0 md:left-auto md:right-0 md:max-h-none md:w-[460px] md:rounded-none md:border-l md:border-t-0",
+          "glass-l2 inset-x-0 bottom-0 max-h-[85vh] rounded-t-[var(--radius-2xl)] border-t md:inset-y-0 md:left-auto md:right-0 md:max-h-none md:w-[460px] md:rounded-none md:border-l md:border-t-0",
         className,
       )}
       {...props}

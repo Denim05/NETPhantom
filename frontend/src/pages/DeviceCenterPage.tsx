@@ -30,7 +30,7 @@ import {
   DialogTitle,
   DrawerContent,
 } from "@/components/ui/dialog";
-import { SearchInput } from "@/components/ui/input";
+import { FilterBar } from "@/components/ui/filter-bar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   EmptyState,
@@ -163,20 +163,19 @@ export function DeviceCenterPage() {
             </Panel>
           ) : (
             <div className="space-y-4">
-              {/* Filter Toolbar */}
-              <section
-                aria-label="Device inventory filters"
-                className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:items-center">
-                  <SearchInput
-                    value={search}
-                    onChange={setSearch}
-                    placeholder="Search device name or IP..."
-                    aria-label="Search devices"
-                    className="sm:w-[280px]"
-                  />
-                  <div className="w-full sm:w-[160px]">
+              {/* Filter Toolbar (Reusable FilterBar with Mobile Bottom Sheet per UX-DEC-06) */}
+              <FilterBar
+                searchValue={search}
+                onSearchChange={setSearch}
+                searchPlaceholder="Search device name or IP..."
+                searchAriaLabel="Search devices"
+                activeFilterCount={statusFilter !== "ALL" ? 1 : 0}
+                onClearAll={() => {
+                  setSearch("");
+                  setStatusFilter("ALL");
+                }}
+                facets={
+                  <div className="w-full md:w-[160px]">
                     <Select value={statusFilter} onValueChange={setStatusFilter}>
                       <SelectTrigger aria-label="Filter by status">
                         <SelectValue placeholder="Status" />
@@ -191,23 +190,24 @@ export function DeviceCenterPage() {
                       </SelectContent>
                     </Select>
                   </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <span className="font-mono-tech text-[12px] text-[var(--text-muted)]">
-                    {devicesQuery.data?.total ?? 0} total
-                  </span>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      setTableDensity(tableDensity === "comfortable" ? "compact" : "comfortable")
-                    }
-                  >
-                    Density: {tableDensity === "comfortable" ? "Comfortable" : "Compact"}
-                  </Button>
-                </div>
-              </section>
+                }
+                actions={
+                  <>
+                    <span className="font-mono-tech text-[12px] text-[var(--text-muted)]">
+                      {devicesQuery.data?.total ?? 0} total
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setTableDensity(tableDensity === "comfortable" ? "compact" : "comfortable")
+                      }
+                    >
+                      Density: {tableDensity === "comfortable" ? "Comfortable" : "Compact"}
+                    </Button>
+                  </>
+                }
+              />
 
               {/* Error State */}
               {devicesQuery.isError && (

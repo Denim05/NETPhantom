@@ -60,9 +60,9 @@ export function PhantomAIPage() {
         description="No unverified AI narratives or placeholder confidence scores are fabricated here. Below is the locked 5-tier visual separation framework enforcing ADR-018 (Gemini can never invent measurements or override Python-computed confidence scores)."
       />
 
-      {/* Top Verdict + Deterministic Confidence Skeleton (8 + 4 Grid) */}
+      {/* Top Verdict + Deterministic Confidence Skeleton (8 + 4 Grid — Glass Level 2 per UX-DEC-04) */}
       <div className="grid gap-4 lg:grid-cols-12">
-        <Panel className="lg:col-span-8">
+        <Panel surface="glass-l2" className="lg:col-span-8">
           <PanelHeader>
             <EpistemicTierBadge tier={3} />
             <Badge variant="neutral">No Incident Selected</Badge>
@@ -76,7 +76,7 @@ export function PhantomAIPage() {
           </PanelBody>
         </Panel>
 
-        <Panel className="lg:col-span-4">
+        <Panel surface="glass-l2" className="lg:col-span-4">
           <PanelHeader>
             <PanelTitle>Deterministic Confidence Formula</PanelTitle>
             <span className="font-mono-tech text-[11px] text-[var(--text-muted)]">Python Only</span>
@@ -104,7 +104,7 @@ export function PhantomAIPage() {
       {/* Explicit 5-Tier Epistemic Architecture Matrix (13_PHANTOMAI_DESIGN.md Section 2) */}
       <div className="grid gap-4 lg:grid-cols-12">
         <div className="space-y-4 lg:col-span-7">
-          <Panel provenanceRail="simulated">
+          <Panel surface="glass-l1" provenanceRail="simulated">
             <PanelHeader>
               <EpistemicTierBadge tier={4} />
               <span className="font-mono-tech text-[11px] text-[var(--text-muted)]">

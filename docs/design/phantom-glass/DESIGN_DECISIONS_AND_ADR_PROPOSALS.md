@@ -3,12 +3,12 @@
 | Field | Value |
 | :--- | :--- |
 | **Document ID** | `NP-PG-10` |
-| **Status** | **PROPOSED — AWAITING EXPLICIT HUMAN APPROVAL** |
+| **Status** | **APPROVED (`2026-12-22`) — Waves 1–2 Authorized (Option A); `ADR-021`/`ADR-022` Architecture Approved for Phase 5** |
 | **Extends** | `docs/architecture/12_TECHNICAL_DECISIONS.md` (`ADR-011`–`ADR-019`) & `docs/design/17_DESIGN_ACCEPTANCE_CRITERIA.md` (`UX-DEC-01`–`UX-DEC-03`) |
 | **Date** | `2026-12-22` |
 
-> [!IMPORTANT]
-> **Governance Gate**: None of the proposals below have been activated or implemented. Approving, modifying, or rejecting each item individually governs whether and when Waves 1–4 in [DESIGN_MIGRATION_PLAN.md](file:///d:/NETPhantom/docs/design/phantom-glass/DESIGN_MIGRATION_PLAN.md) proceed.
+> [!NOTE]
+> **Approved Governance Status (`2026-12-22`)**: Stakeholder formally approved `UX-DEC-04`–`UX-DEC-07`, `ADR-020`, `ADR-021`/`ADR-022` (architecture approval for Phase 5 only — no 3D installed or implemented in Waves 1–2), and `ADR-023` **Option A** (implement Phantom Glass Waves 1–2 prior to Phase 4).
 
 ---
 
@@ -70,11 +70,11 @@
 
 | ID | Summary | Recommended Default | Stakeholder Verdict |
 | :--- | :--- | :--- | :---: |
-| **`UX-DEC-04`** | Amend `DAC-003` to allow Disciplined 3-Tier Phantom Glass (`L1`/`L2`/`L3`) | Approve | *Pending* |
-| **`UX-DEC-05`** | Native CSS/React (`GlassSurface`, `SpotlightCard`) instead of installing `gsap`/`ogl`/`framer-motion` | Approve | *Pending* |
-| **`UX-DEC-06`** | Extract 4 deferred Phase 2 primitives (`Pagination`, `FilterBar`, `TimeRangeControl`, `Combobox`) | Approve | *Pending* |
-| **`UX-DEC-07`** | Keep Mobile `< 768px` on List + Bottom Sheet (no auto-mounted WebGL 3D on mobile) | Approve | *Pending* |
-| **`ADR-020`** | Additive CSS glass tokens + automatic solid-surface fallback cascade | Approve | *Pending* |
-| **`ADR-021`** | Phase 5 Dual-View Spatial Architecture (`@xyflow/react` v12 + lazy opt-in R3F v9 / Three.js) | Approve for Phase 5 | *Pending* |
-| **`ADR-022`** | Map 6 hardware silhouettes via `simulation_nodes.config.hardware_profile` (zero schema break) | Approve | *Pending* |
-| **`ADR-023`** | Sequencing choice: **Option A** (Waves 1–2 glass polish next, then Phase 4→5+3D) vs. **Option B** (Phase 4→5 first, glass later) | **Option A** | *Pending* |
+| **`UX-DEC-04`** | Amend `DAC-003` to allow Disciplined 3-Tier Phantom Glass (`L1`/`L2`/`L3`) | Approve | **APPROVED (`2026-12-22`)** |
+| **`UX-DEC-05`** | Native CSS/React (`GlassSurface`, `SpotlightCard`) instead of installing `gsap`/`ogl`/`framer-motion` | Approve | **APPROVED (`2026-12-22`)** |
+| **`UX-DEC-06`** | Extract 4 deferred Phase 2 primitives (`Pagination`, `FilterBar`, `TimeRangeControl`, `Combobox`) | Approve | **APPROVED (`2026-12-22`)** |
+| **`UX-DEC-07`** | Keep Mobile `< 768px` on List + Bottom Sheet (no auto-mounted WebGL 3D on mobile) | Approve | **APPROVED (`2026-12-22`)** |
+| **`ADR-020`** | Additive CSS glass tokens + automatic solid-surface fallback cascade | Approve | **APPROVED (`2026-12-22`)** |
+| **`ADR-021`** | Phase 5 Dual-View Spatial Architecture (`@xyflow/react` v12 + lazy opt-in R3F v9 / Three.js) | Approve for Phase 5 | **APPROVED (Phase 5 Arch Only)** |
+| **`ADR-022`** | Map 6 hardware silhouettes via `simulation_nodes.config.hardware_profile` (zero schema break) | Approve | **APPROVED (Phase 5 Arch Only)** |
+| **`ADR-023`** | Sequencing choice: **Option A** (Waves 1–2 glass polish next, then Phase 4→5+3D) vs. **Option B** (Phase 4→5 first, glass later) | **Option A** | **APPROVED: OPTION A** |

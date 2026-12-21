@@ -39,6 +39,7 @@ interface UiState {
   timeWindow: TimeWindow;
   tableDensity: TableDensity;
   reducedMotion: boolean;
+  solidSurfaces: boolean;
   timezone: string;
   maskMacAddresses: boolean;
   demoBannerDismissed: boolean;
@@ -54,6 +55,7 @@ interface UiState {
   setTimeWindow: (window: TimeWindow) => void;
   setTableDensity: (density: TableDensity) => void;
   setReducedMotion: (reduced: boolean) => void;
+  setSolidSurfaces: (solid: boolean) => void;
   setTimezone: (tz: string) => void;
   setMaskMacAddresses: (mask: boolean) => void;
   dismissDemoQuickStrip: () => void;
@@ -75,6 +77,21 @@ function readInitialCollapsed(): boolean {
   }
 }
 
+function readInitialSolidSurfaces(): boolean {
+  try {
+    if (typeof window === "undefined") return false;
+    const saved = window.localStorage.getItem("np.solidSurfaces");
+    if (saved !== null) {
+      const val = saved === "true";
+      document.documentElement.classList.toggle("solid-surfaces", val);
+      return val;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 function defaultScopeForViewport(): EnvironmentScope {
   if (typeof window !== "undefined" && window.innerWidth < 768) {
     return "simulated";
@@ -90,6 +107,7 @@ export const useUiStore = create<UiState>((set) => ({
   timeWindow: "1h",
   tableDensity: "comfortable",
   reducedMotion: false,
+  solidSurfaces: readInitialSolidSurfaces(),
   timezone: "UTC",
   maskMacAddresses: true,
   demoBannerDismissed: false,
@@ -142,6 +160,20 @@ export const useUiStore = create<UiState>((set) => ({
       document.documentElement.classList.toggle("reduced-motion", reducedMotion);
     }
     set({ reducedMotion });
+  },
+
+  setSolidSurfaces: (solidSurfaces) => {
+    if (typeof document !== "undefined") {
+      document.documentElement.classList.toggle("solid-surfaces", solidSurfaces);
+    }
+    try {
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("np.solidSurfaces", String(solidSurfaces));
+      }
+    } catch {
+      // ignore storage restrictions
+    }
+    set({ solidSurfaces });
   },
 
   setTimezone: (timezone) => set({ timezone }),

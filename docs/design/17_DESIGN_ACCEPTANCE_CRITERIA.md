@@ -71,6 +71,13 @@ Approved by stakeholder on `2026-12-21` alongside Phase 2 sign-off (`1f0561d`):
 2. **`UX-DEC-02` — `APPROVED` (Demo Sandbox Overview Default)**: Default Demo Sandbox Overview to `Split View` on desktop (`>= 1280px`) and `Simulated` tab on mobile (`< 768px`).
 3. **`UX-DEC-03` — `APPROVED` (Dark-Only UI + Light Print Reports)**: Ship a dark-only application interface in v1 paired with a clean monochrome light `@media print` stylesheet for exported diagnostic reports.
 
+Approved by stakeholder on `2026-12-22` alongside Phase 3 final sign-off (`d32444a`) and Phantom Glass Waves 1–2 authorization (amending `DAC-003` from blanket blur ban to the disciplined 3-tier optical budget):
+
+4. **`UX-DEC-04` — `APPROVED` (Phantom Glass 3-Tier Optical System / `ADR-020`)**: Adopt calibrated Level 1 (`12px`/4%), Level 2 (`18px`/6.5%), and Level 3 (`26px`/9.5%) optical glass exclusively on approved chrome, drawers, modals, popovers, and HUD surfaces with automatic solid fallbacks; keep tables, chart plot wells, form inputs, and Tier 1 Observed Facts permanently opaque.
+5. **`UX-DEC-05` — `APPROVED` (Native CSS/React Optical Primitives)**: Build `GlassSurface` and `SpotlightCard` natively in TypeScript + Tailwind CSS 4 with zero third-party animation dependencies (`gsap`/`ogl`/`framer-motion`).
+6. **`UX-DEC-06` — `APPROVED` (Complete 22/22 Component Parity)**: Extract `Pagination`, `FilterBar`, `TimeRangeControl`, and searchable `Combobox` into `frontend/src/components/ui/`.
+7. **`UX-DEC-07` — `APPROVED` (Mobile `< 768px` Spatial Ergonomics)**: Preserve Mobile List + Bottom Sheet behavior below `768px` with zero auto-mounted 3D WebGL on smartphones.
+
 ---
 
 ## 4. Phase 2 Completion Checklist

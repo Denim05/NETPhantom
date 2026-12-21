@@ -20,7 +20,7 @@ export const SelectTrigger = React.forwardRef<
     )}
     {...props}
   >
-    <span className="truncate">{children}</span>
+    <span className="flex min-w-0 items-center gap-1.5 truncate">{children}</span>
     <SelectPrimitive.Icon asChild>
       <ChevronDown className="h-4 w-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
     </SelectPrimitive.Icon>
@@ -39,7 +39,7 @@ export const SelectContent = React.forwardRef<
       sideOffset={6}
       collisionPadding={8}
       className={cn(
-        "z-50 max-h-72 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-elevated)] p-1 text-[var(--text-primary)] shadow-[var(--shadow-popover)]",
+        "glass-l3 z-50 max-h-72 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-[var(--radius-lg)] border p-1 text-[var(--text-primary)]",
         className,
       )}
       {...props}

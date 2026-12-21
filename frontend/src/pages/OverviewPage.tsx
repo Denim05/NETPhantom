@@ -15,20 +15,19 @@ import {
 import { api, ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/cn";
 import { formatLatencyMs, formatPacketLossPct, formatRelativeTime } from "@/lib/format";
-import type { TimeWindow } from "@/lib/types";
 import { useAuthSession, useLogoutMutation } from "@/hooks/use-auth";
 import { useUiStore } from "@/stores/ui-store";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ProvenanceBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelBody, PanelHeader, PanelTitle } from "@/components/ui/card";
+import { GlassSurface } from "@/components/ui/glass-surface";
 import { MetricStrip } from "@/components/ui/metric-strip";
 import { ErrorPanel, Skeleton } from "@/components/ui/state-panels";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { TelemetryChartFrame } from "@/components/ui/telemetry-chart-frame";
+import { TimeRangeControl } from "@/components/ui/time-range-control";
 import { EnrollAgentDialog } from "@/components/agents/AgentDialogs";
-
-const TIME_WINDOWS: TimeWindow[] = ["15m", "1h", "6h", "24h", "7d"];
 
 export function OverviewPage() {
   const navigate = useNavigate();
@@ -39,6 +38,7 @@ export function OverviewPage() {
   const setEnvironmentScope = useUiStore((s) => s.setEnvironmentScope);
   const timeWindow = useUiStore((s) => s.timeWindow);
   const setTimeWindow = useUiStore((s) => s.setTimeWindow);
+  const timezone = useUiStore((s) => s.timezone);
   const demoBannerDismissed = useUiStore((s) => s.demoBannerDismissed);
   const dismissDemoQuickStrip = useUiStore((s) => s.dismissDemoQuickStrip);
   const notifications = useUiStore((s) => s.notifications);
@@ -68,29 +68,11 @@ export function OverviewPage() {
         subtitle="Separated real local telemetry and virtual network simulation health — never blended into a single metric."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {/* Time-range segmented control (FR-006) */}
-            <div
-              role="group"
-              aria-label="Observation window"
-              className="inline-flex items-center rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-0.5"
-            >
-              {TIME_WINDOWS.map((win) => (
-                <button
-                  key={win}
-                  type="button"
-                  onClick={() => setTimeWindow(win)}
-                  aria-pressed={timeWindow === win}
-                  className={cn(
-                    "h-7 rounded-[4px] px-2 font-mono-tech text-[11.5px] font-medium transition-colors cursor-pointer",
-                    timeWindow === win
-                      ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-[inset_0_0_0_1px_var(--border-default)]"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]",
-                  )}
-                >
-                  {win}
-                </button>
-              ))}
-            </div>
+            <TimeRangeControl
+              value={timeWindow}
+              onChange={setTimeWindow}
+              timezone={timezone}
+            />
 
             {session?.permissions.can_enroll_agents && (
               <Button size="sm" onClick={() => setEnrollOpen(true)}>
@@ -138,9 +120,13 @@ export function OverviewPage() {
         </button>
       </div>
 
-      {/* Dismissible Demo Sandbox Quick Launch Strip */}
+      {/* Dismissible Demo Sandbox Quick Launch Strip (Glass Level 1) */}
       {isDemo && !demoBannerDismissed && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[#8b5cf6]/40 bg-[#22173d]/55 px-4 py-2.5">
+        <GlassSurface
+          level={1}
+          provenanceSheen="simulated"
+          className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5"
+        >
           <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
             <ShieldCheck className="h-4 w-4 shrink-0 text-[#fcd34d]" aria-hidden="true" />
             <span className="font-medium text-[var(--text-primary)]">Demo Sandbox Quick Tour:</span>
@@ -170,7 +156,7 @@ export function OverviewPage() {
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
           </div>
-        </div>
+        </GlassSurface>
       )}
 
       {/* Error State */}

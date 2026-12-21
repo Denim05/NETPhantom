@@ -85,3 +85,19 @@ All Phase 0 decisions were formally locked on `2026-12-21` and are reflected dir
 - **Context**: Embarko does not support WebSockets (`prerequisites.md`). Attempting WebSocket handshakes repeatedly on Embarko creates unnecessary console/proxy errors and risks misleading transport status UI.
 - **Decision**: Introduce an explicit configuration setting (`REALTIME_TRANSPORT_MODE`: `http_polling` | `websocket`) in backend settings and `frontend/src/config.ts`. Embarko production defaults strictly to `http_polling` (zero WS handshake attempts, honest `Live · HTTP Polling` status indicator). Local Docker development may opt into `websocket` (with automatic fallback to `http_polling`). Both transports consume the identical Pydantic v2 event envelope.
 - **Trade-Off**: Eliminates wasted WS upgrade retries and status ambiguity on Embarko while preserving full WebSocket capability locally.
+
+### ADR-020 — Phantom Glass Additive Optical Tokens & Solid-Surface Fallback Architecture (`UX-DEC-04`)
+- **Status**: `Approved (Phase 3 Sign-Off & Phantom Glass Authorization — 2026-12-22)`
+- **Decision**: Layer 3 calibrated optical glass material levels (`L1`: `12px`/4%, `L2`: `18px`/6.5%, `L3`: `26px`/9.5%) additively in `tokens.css` inside `@supports (backdrop-filter: blur(1px))`, preserving all Milestone 3.5 solid tokens as automatic fallbacks under `prefers-reduced-transparency`, `forced-colors`, `html.solid-surfaces`, and `@media print`. Data tables, Recharts plot wells, form inputs, and PhantomAI Tier 1 Observed Facts remain permanently opaque.
+
+### ADR-021 — Phase 5 Dual-View Lazy Spatial Visualization Architecture (2D React Flow + Opt-In 3D R3F v9)
+- **Status**: `Architecture Approved for Phase 5 (2026-12-22 — NOT Authorized for Pre-Phase-5 Implementation)`
+- **Decision**: Standardize on `@xyflow/react` v12 as the primary accessible 2D topology editor and optional lazy-loaded `three` + `@react-three/fiber` v9 + tree-shaken `@react-three/drei` sharing one canonical `TopologyGraphDTO`, with automatic WebGL fallback and mobile `< 768px` List + Bottom Sheet ergonomics (`UX-DEC-07`).
+
+### ADR-022 — Non-Breaking 3D Hardware Profile Mapping on Existing `simulation_nodes` Schema
+- **Status**: `Architecture Approved for Phase 5 (2026-12-22 — Zero DB Schema Change)`
+- **Decision**: Map all 6 visual hardware models (`router`, `switch`, `server`, `wireless_ap`, `workstation`, `iot_endpoint`) via `simulation_nodes.config.hardware_profile` with deterministic fallback from `node_type`, preserving existing PostgreSQL migrations and `CHECK` constraints untouched.
+
+### ADR-023 — Phantom Glass Implementation Sequencing (Option A)
+- **Status**: `Approved: Option A (2026-12-22)`
+- **Decision**: Execute zero-dependency Phantom Glass Waves 1–2 (tokens, `GlassSurface`, `SpotlightCard`, 4 remaining Phase 2 primitives, selective shell/overlay optical upgrades) prior to starting Phase 4 (Real Local Monitoring Agent).
