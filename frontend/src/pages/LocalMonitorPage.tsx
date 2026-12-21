@@ -43,6 +43,7 @@ import {
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { TelemetryChartFrame } from "@/components/ui/telemetry-chart-frame";
 import { EnrollAgentDialog, RevokeAgentDialog } from "@/components/agents/AgentDialogs";
+import { GatewayApplianceHero } from "@/components/spatial/GatewayApplianceHero";
 
 export function LocalMonitorPage() {
   const navigate = useNavigate();
@@ -143,6 +144,19 @@ export function LocalMonitorPage() {
               </Button>
             </div>
           ) : undefined
+        }
+      />
+
+      {/* Realistic 3D Local Hardware Visual Identity Prototype (NP-3D-GW-01, Lazy R3F v9) */}
+      <GatewayApplianceHero
+        status={activeAgent ? activeAgent.status : "NO_ACTIVE_AGENT"}
+        agentName={activeAgent?.agent_name ?? null}
+        osName={activeAgent?.os_name ?? null}
+        agentVersion={activeAgent?.agent_version ?? null}
+        lastHeartbeatLabel={
+          activeAgent?.last_heartbeat_at
+            ? formatRelativeTime(activeAgent.last_heartbeat_at)
+            : "Never"
         }
       />
 
