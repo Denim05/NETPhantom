@@ -1,0 +1,21 @@
+# NetPhantom — Spatial Visual Gap Audit & Gap-Closure Plan
+
+| Field | Value |
+| :--- | :--- |
+| **Document ID** | `NP-DESIGN-SPATIAL-GAP-AUDIT` |
+| **Milestone** | Phase 4 — Milestone 4.5 (Visual Maturity & Flagship Local Monitor Gate) |
+| **Target Visual Identity** | **Phantom Glass Spatial Intelligence** (Concept B Interface Foundation + Concept C Technical Language + Concept A Cinematic Hardware Stage) |
+| **Baseline Commit** | `58ec167` |
+
+---
+
+## 1. Visual & Architectural Gap Matrix
+
+| Domain | Existing Implementation (`58ec167`) | Missing Capability / Gap | Proposed Improvement | Affected Files | Deps / Perf Impact | Acceptance Criteria |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **3D Hardware Asset Library** | Single `NP-1U` gateway in `GatewayApplianceScene.tsx` | Only 1 hardware model; Device Center and future screens lack cohesive device-specific assets | Build unified 10-asset NetPhantom PBR hardware family (`Gateway`, `Router`, `Switch`, `Firewall`, `Server Rack`, `Rack Server`, `Wireless AP`, `Workstation`, `Laptop`, `IoT Endpoint`) + typed registry + tailored static fallbacks | `hardware-library.tsx`, `hardware-registry.ts`, `HardwareSchematicFallback.tsx`, `ASSET_MANIFEST.md` | 0 new npm deps; lazy-loaded inside existing `three-vendor` / spatial chunk | All 10 assets share identical PBR materials/scale, dispose GPU resources, render cleanly in WebGL and static fallback |
+| **Material & Lighting System** | Inline `useMemo` materials inside one scene file | No reusable PBR material tokens or standardized studio lighting presets | Extract reusable PBR material factory (`obsidianMetal`, `graphiteMetal`, `brushedTitanium`, `anodizedAluminium`, `smokedGlass`, `mattePolymer`, `rubber`, controlled LEDs) and 5 lighting presets (`Hardware Studio`, `Spatial Ambient`, `Diagnostic Focus`, `Technical Rim`, `Neutral Inspection`) | `materials.ts`, `GatewayApplianceScene.tsx`, `SpatialHardwareViewport.tsx` | Zero external HDRI CDNs (local `<Lightformer>` rigs); shared material disposal | Consistent metallic/roughness calibration across all 10 models; zero neon/bloom washout |
+| **Spatial Component System** | Conventional rectangular `Panel` cards + `GlassSurface` | No reusable spatial composition primitives (`HardwareStage`, `SpatialPanel`, `GlassInspector`, `FloatingDataPanel`, `DiagnosticRail`, `DeviceIdentityPlate`, etc.) | Create full 13-primitive spatial component library fusing Concept B liquid glass, Concept C diagnostic rails, and Concept A hardware staging | `primitives.tsx` | Pure React + Tailwind CSS 4 (~4 kB gzip); solid fallback + reduced-motion built in | All 13 spatial primitives typed, exported, accessible, and unit tested |
+| **Flagship Local Monitor** | Rectangular `Panel` with `GatewayApplianceHero` stacked above a flat 3-column bar | Feels like a 3D box placed inside a conventional dashboard card rather than a unified spatial monitoring experience | Rebuild `LocalMonitorPage.tsx` (flagship gate ONLY) with asymmetric Concept A `HardwareStage`, Concept B `SpatialPanel` liquid-glass host surfaces with opaque numeric wells, Concept C `DiagnosticRail`, and dedicated mobile vertical flow | `LocalMonitorPage.tsx` | Preserves all 4.5.2–4.5.4 backend APIs, `GET /api/v1/telemetry/series`, enroll/revoke/config dialogs, and Demo Sandbox gate | Zero fake telemetry; real state-bound LEDs; verified at `360px`, `390px`, `768px`, `1024px`, `1440px`, `1920px` with 0 console errors & 0px overflow |
+| **Mobile Spatial Experience** | Desktop grid collapsed linearly with compact port box | Mobile needs intentional spatial hierarchy, proportioned hardware schematic per device type, and touch-friendly controls | Dedicated mobile composition inside `HardwareStage` + `HardwareSchematicFallback` + stacked `DiagnosticRail` | `HardwareSchematicFallback.tsx`, `LocalMonitorPage.tsx` | Zero WebGL forced on `<768px` (`0` `<canvas>` elements) | Clean visual proportions & 0px overflow at `360×800` and `390×844` |
+| **Other 9 Modules** | Existing Milestone 3.5 / Phantom Glass Waves 1–2 implementation | Broad visual rollout intentionally deferred until Flagship Local Monitor approval | Hold until Stage 6 approval gate passes, then selectively roll out in Stage 7 | Deferred (Stage 7) | None during flagship gate | Unchanged production stability during flagship review |

@@ -13,7 +13,13 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { StatusIndicator } from "@/components/ui/status-indicator";
-import { GatewayApplianceFallback } from "@/components/spatial/GatewayApplianceFallback";
+import {
+  HARDWARE_ASSET_LIST,
+  HARDWARE_ASSET_REGISTRY,
+  type HardwareAssetId,
+} from "@/components/spatial/hardware-registry";
+import { SpatialHardwareViewport } from "@/components/spatial/SpatialHardwareViewport";
+import type { LightingPresetId } from "@/components/spatial/materials";
 import type {
   HardwareViewPreset,
   HardwareVisualState,
@@ -24,7 +30,9 @@ const LazyGatewayApplianceScene = React.lazy(
   () => import("@/components/spatial/GatewayApplianceScene"),
 );
 
-type ConceptId = "A" | "B" | "C";
+import { GatewayApplianceFallback } from "@/components/spatial/GatewayApplianceFallback";
+
+type ConceptId = "A" | "B" | "C" | "CATALOG";
 
 interface ConceptMeta {
   id: ConceptId;
@@ -52,6 +60,20 @@ const CONCEPTS: ConceptMeta[] = [
     subtitle: "Precision telemetry grid · blue/violet rim lighting · technical hardware bay",
     visualTheme: "cyber_infra",
   },
+  {
+    id: "CATALOG",
+    name: "10-Asset NetPhantom Hardware Family",
+    subtitle: "Interactive PBR inspection across all 10 cohesive hardware models & 5 lighting presets",
+    visualTheme: "default",
+  },
+];
+
+const LIGHTING_OPTIONS: Array<{ id: LightingPresetId; label: string }> = [
+  { id: "hardware_studio", label: "Hardware Studio" },
+  { id: "spatial_ambient", label: "Spatial Ambient" },
+  { id: "diagnostic_focus", label: "Diagnostic Focus" },
+  { id: "technical_rim", label: "Technical Rim" },
+  { id: "neutral_inspection", label: "Neutral Inspection" },
 ];
 
 const PRESETS: Array<{ id: HardwareViewPreset; label: string; code: string }> = [
@@ -98,8 +120,12 @@ export default function DesignLabPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialConcept = (searchParams.get("concept")?.toUpperCase() as ConceptId) || "A";
   const [concept, setConcept] = React.useState<ConceptId>(
-    initialConcept === "B" || initialConcept === "C" ? initialConcept : "A",
+    initialConcept === "B" || initialConcept === "C" || initialConcept === "CATALOG"
+      ? initialConcept
+      : "A",
   );
+  const [selectedAssetId, setSelectedAssetId] = React.useState<HardwareAssetId>("NP-3D-GW-01");
+  const [lightingPreset, setLightingPreset] = React.useState<LightingPresetId>("hardware_studio");
   const [viewPreset, setViewPreset] = React.useState<HardwareViewPreset>("overview");
   const [hwState, setHwState] = React.useState<HardwareVisualState>("ONLINE");
   const [isDesktop, setIsDesktop] = React.useState<boolean>(() =>
@@ -239,7 +265,7 @@ export default function DesignLabPage() {
                       : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
                   )}
                 >
-                  Concept {c.id}
+                  {c.id === "CATALOG" ? "10-Asset Library" : `Concept ${c.id}`}
                 </button>
               ))}
             </div>
@@ -623,6 +649,86 @@ export default function DesignLabPage() {
                 </div>
               </div>
             </div>
+          </div>
+        </section>
+      )}
+
+      {/* ===================================================================== */}
+      {/* 10-ASSET COHESIVE NETPHANTOM HARDWARE LIBRARY INSPECTOR               */}
+      {/* ===================================================================== */}
+      {concept === "CATALOG" && (
+        <section
+          aria-label="NetPhantom 10-Asset 3D Hardware Library"
+          className="space-y-4 rounded-[18px] border border-white/[0.12] bg-[#060a13] p-4 sm:p-6"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="font-mono-tech text-[10.5px] uppercase tracking-wider text-[#93c5fd]">
+                {HARDWARE_ASSET_REGISTRY[selectedAssetId].id} ·{" "}
+                {HARDWARE_ASSET_REGISTRY[selectedAssetId].formFactor}
+              </div>
+              <h2 className="mt-1 font-display text-[19px] font-semibold text-white">
+                {HARDWARE_ASSET_REGISTRY[selectedAssetId].name}
+              </h2>
+              <p className="text-[12.5px] text-[#94a3b8]">
+                {HARDWARE_ASSET_REGISTRY[selectedAssetId].summary}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {LIGHTING_OPTIONS.map((lp) => (
+                <button
+                  key={lp.id}
+                  type="button"
+                  onClick={() => setLightingPreset(lp.id)}
+                  aria-pressed={lightingPreset === lp.id}
+                  className={cn(
+                    "rounded-full border px-3 py-1 font-mono-tech text-[10.5px] cursor-pointer",
+                    lightingPreset === lp.id
+                      ? "border-[#3b82f6] bg-[#172554]/80 text-white"
+                      : "border-white/10 bg-white/[0.03] text-[#94a3b8] hover:text-white",
+                  )}
+                >
+                  {lp.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="overflow-hidden rounded-xl border border-white/[0.1] bg-[radial-gradient(ellipse_at_50%_30%,rgba(59,130,246,0.14),rgba(5,8,16,0.96)_72%)]">
+            <SpatialHardwareViewport
+              assetId={selectedAssetId}
+              status={hwState}
+              label={HARDWARE_ASSET_REGISTRY[selectedAssetId].name}
+              cameraPreset={viewPreset}
+              lightingPreset={lightingPreset}
+              className="h-[240px] sm:h-[310px] lg:h-[340px]"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+            {HARDWARE_ASSET_LIST.map((asset) => {
+              const active = asset.id === selectedAssetId;
+              return (
+                <button
+                  key={asset.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedAssetId(asset.id);
+                    setLightingPreset(asset.defaultLighting);
+                  }}
+                  aria-pressed={active}
+                  className={cn(
+                    "rounded-xl border p-3 text-left transition-colors cursor-pointer",
+                    active
+                      ? "border-[#3b82f6] bg-[#172554]/60 text-white"
+                      : "border-white/[0.09] bg-white/[0.025] text-[#cbd5e1] hover:border-white/20",
+                  )}
+                >
+                  <div className="font-mono-tech text-[10px] text-[#60a5fa]">{asset.modelCode}</div>
+                  <div className="mt-0.5 text-[12px] font-medium leading-snug">{asset.name}</div>
+                </button>
+              );
+            })}
           </div>
         </section>
       )}

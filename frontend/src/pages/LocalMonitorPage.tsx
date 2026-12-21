@@ -1,17 +1,7 @@
 import * as React from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Activity,
-  Globe,
-  Info,
-  KeyRound,
-  Network,
-  Router,
-  Settings2,
-  ShieldOff,
-  Trash2,
-} from "lucide-react";
+import { Activity, Info, KeyRound, Settings2, ShieldOff, Trash2 } from "lucide-react";
 import { api, ApiError } from "@/lib/api-client";
 import { formatRelativeTime } from "@/lib/format";
 import type { AgentSummaryResponse, TelemetrySeriesPoint, TimeWindow } from "@/lib/types";
@@ -20,7 +10,6 @@ import { useUiStore } from "@/stores/ui-store";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Badge, ProvenanceBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Panel, PanelBody, PanelHeader, PanelTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogBody,
@@ -31,7 +20,6 @@ import {
   DrawerContent,
 } from "@/components/ui/dialog";
 import { FormField, Input } from "@/components/ui/input";
-import { MetricStrip } from "@/components/ui/metric-strip";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   EmptyState,
@@ -40,11 +28,24 @@ import {
   PermissionGate,
   Skeleton,
 } from "@/components/ui/state-panels";
-import { StatusIndicator } from "@/components/ui/status-indicator";
 import { TelemetryChartFrame } from "@/components/ui/telemetry-chart-frame";
 import { TimeRangeControl } from "@/components/ui/time-range-control";
 import { EnrollAgentDialog, RevokeAgentDialog } from "@/components/agents/AgentDialogs";
-import { GatewayApplianceHero } from "@/components/spatial/GatewayApplianceHero";
+import { SpatialHardwareViewport } from "@/components/spatial/SpatialHardwareViewport";
+import type { SpatialCameraPreset } from "@/components/spatial/hardware-library";
+import type { HardwareVisualState } from "@/components/spatial/materials";
+import {
+  DeviceIdentityPlate,
+  DiagnosticRail,
+  FloatingDataPanel,
+  GlassInspector,
+  HardwareCameraControls,
+  HardwareStage,
+  SpatialPanel,
+  SpatialToolbar,
+  TechnicalAnnotation,
+  TelemetryOverlay,
+} from "@/components/spatial/primitives";
 
 function readNum(obj: Record<string, unknown> | undefined, key: string): number | null {
   const val = obj?.[key];
@@ -61,6 +62,18 @@ function formatMetric(value: number | null | undefined, unit: string, decimals =
   return `${value.toFixed(decimals)}${unit}`;
 }
 
+const CAMERA_PRESETS = [
+  { id: "overview", code: "CAM-01", label: "Overview" },
+  { id: "wan", code: "CAM-02", label: "WAN / Gateway" },
+  { id: "lan", code: "CAM-03", label: "LAN Interfaces" },
+  { id: "security", code: "CAM-04", label: "Security Module" },
+];
+
+/**
+ * Flagship Spatial Local Monitor Experience — PHANTOM GLASS SPATIAL INTELLIGENCE
+ * Fuses Concept B liquid-glass interface foundation, Concept A cinematic NP-1U hardware stage,
+ * and Concept C precision diagnostic rail. 100% genuine backend/PostgreSQL telemetry only.
+ */
 export function LocalMonitorPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -70,6 +83,8 @@ export function LocalMonitorPage() {
 
   const [selectedAgentId, setSelectedAgentId] = React.useState<string>("");
   const [timeWindow, setTimeWindow] = React.useState<TimeWindow>("1h");
+  const [cameraPreset, setCameraPreset] = React.useState<SpatialCameraPreset>("overview");
+  const [renderMode, setRenderMode] = React.useState<"3d" | "static">("static");
   const [enrollOpen, setEnrollOpen] = React.useState(false);
   const [revokeTarget, setRevokeTarget] = React.useState<AgentSummaryResponse | null>(null);
   const [configOpen, setConfigOpen] = React.useState(false);
@@ -90,8 +105,13 @@ export function LocalMonitorPage() {
   });
 
   const agents = agentsQuery.data?.items ?? [];
-  const activeAgent =
-    agents.find((a) => a.agent_id === selectedAgentId) ?? agents[0] ?? null;
+  const activeAgent = agents.find((a) => a.agent_id === selectedAgentId) ?? agents[0] ?? null;
+
+  React.useEffect(() => {
+    if (activeAgent && !selectedAgentId) {
+      setSelectedAgentId(activeAgent.agent_id);
+    }
+  }, [activeAgent, selectedAgentId]);
 
   const seriesQuery = useQuery({
     queryKey: ["telemetry", "series", "REAL_AGENT", activeAgent?.agent_id ?? "", timeWindow],
@@ -111,6 +131,7 @@ export function LocalMonitorPage() {
   });
 
   const seriesItems: TelemetrySeriesPoint[] = seriesQuery.data?.items ?? [];
+
   const latestProbePoint = React.useMemo(
     () =>
       [...seriesItems]
@@ -124,6 +145,7 @@ export function LocalMonitorPage() {
         ) ?? null,
     [seriesItems],
   );
+
   const latestSystemPoint = React.useMemo(
     () =>
       [...seriesItems]
@@ -136,6 +158,7 @@ export function LocalMonitorPage() {
         ) ?? null,
     [seriesItems],
   );
+
   const chartData = React.useMemo(
     () =>
       seriesItems
@@ -154,14 +177,12 @@ export function LocalMonitorPage() {
 
   const cpuPct = readNum(latestSystemPoint?.probe_details, "cpu_overall_percent");
   const memPct = readNum(latestSystemPoint?.probe_details, "memory_utilization_pct");
+  const diskCount = readNum(latestSystemPoint?.probe_details, "disk_count");
+  const nicName = readStr(latestSystemPoint?.probe_details, "active_interface");
   const connectivityState = readStr(latestProbePoint?.probe_details, "connectivity_state");
   const classificationSummary = readStr(latestProbePoint?.probe_details, "classification_summary");
 
-  React.useEffect(() => {
-    if (activeAgent && !selectedAgentId) {
-      setSelectedAgentId(activeAgent.agent_id);
-    }
-  }, [activeAgent, selectedAgentId]);
+  const hwStatus: HardwareVisualState = activeAgent ? activeAgent.status : "NO_ACTIVE_AGENT";
 
   const openConfigDrawer = (agent: AgentSummaryResponse) => {
     setCfgInterval(String(agent.probe_config.interval_seconds ?? 5));
@@ -176,8 +197,14 @@ export function LocalMonitorPage() {
     mutationFn: (payload: { agentId: string }) =>
       api.updateAgentConfig(payload.agentId, {
         interval_seconds: Number.parseInt(cfgInterval, 10),
-        ping_targets: cfgTargets.split(",").map((s) => s.trim()).filter(Boolean),
-        dns_domains: cfgDnsDomains.split(",").map((s) => s.trim()).filter(Boolean),
+        ping_targets: cfgTargets
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+        dns_domains: cfgDnsDomains
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
         reference_dns: cfgRefDns.trim(),
         probes_per_cycle: activeAgent?.probe_config.probes_per_cycle ?? 5,
       }),
@@ -205,16 +232,12 @@ export function LocalMonitorPage() {
       <PageHeader
         title="Local Monitor"
         badge={<ProvenanceBadge source="REAL_AGENT" size="sm" />}
-        subtitle="Real local Windows host diagnostics — strictly isolated from virtual simulations (DEC-006)."
+        subtitle="Real local Windows host telemetry & read-only network diagnostics — strictly isolated from simulations."
         actions={
           canAccessReal ? (
             <div className="flex flex-wrap items-center gap-2">
               {activeAgent && activeAgent.status !== "REVOKED" && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => openConfigDrawer(activeAgent)}
-                >
+                <Button variant="secondary" size="sm" onClick={() => openConfigDrawer(activeAgent)}>
                   <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
                   Probe Config
                 </Button>
@@ -228,44 +251,108 @@ export function LocalMonitorPage() {
         }
       />
 
-      {/* Realistic 3D Local Hardware Visual Identity Prototype (NP-3D-GW-01, Lazy R3F v9) */}
-      <GatewayApplianceHero
-        status={activeAgent ? activeAgent.status : "NO_ACTIVE_AGENT"}
-        agentName={activeAgent?.agent_name ?? null}
-        osName={activeAgent?.os_name ?? null}
-        agentVersion={activeAgent?.agent_version ?? null}
-        lastHeartbeatLabel={
-          activeAgent?.last_heartbeat_at
-            ? formatRelativeTime(activeAgent.last_heartbeat_at)
-            : "Never"
+      {/* Flagship Concept A Cinematic Obsidian Hardware Stage + Concept B Floating Spatial Blades */}
+      <HardwareStage
+        header={
+          <DeviceIdentityPlate
+            modelCode="NP-1U-GW"
+            name={activeAgent?.agent_name ?? "No Local Agent Enrolled"}
+            osLabel={activeAgent?.os_name ?? "Windows host pending"}
+            runtimeVersion={
+              activeAgent?.agent_version ? `Agent v${activeAgent.agent_version}` : "Runtime offline"
+            }
+            status={hwStatus}
+            provenanceLabel="REAL_AGENT"
+            readOnly
+          />
         }
-      />
+        overlayLeft={
+          <FloatingDataPanel title="Host Telemetry State" className="md:w-[218px]">
+            <dl className="space-y-1.5 font-mono-tech text-[11.5px] text-[#cbd5e1]">
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-[#64748b]">Heartbeat</dt>
+                <dd className="text-white">
+                  {activeAgent?.last_heartbeat_at
+                    ? formatRelativeTime(activeAgent.last_heartbeat_at)
+                    : "Never"}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-[#64748b]">Interface</dt>
+                <dd className="truncate">{nicName ?? "—"}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-[#64748b]">Packet Meta</dt>
+                <dd className="text-[#94a3b8]">
+                  {activeAgent?.packet_inspection_opted_in ? "Opted In" : "Disabled"}
+                </dd>
+              </div>
+            </dl>
+          </FloatingDataPanel>
+        }
+        overlayRight={
+          <div className="flex flex-wrap items-center gap-1.5 md:flex-col md:items-end">
+            <TechnicalAnnotation
+              tag="RENDER"
+              value={renderMode === "3d" ? "3D PBR STUDIO" : "STATIC SCHEMATIC"}
+            />
+            <TechnicalAnnotation
+              tag="CLASS"
+              value={connectivityState ?? (hwStatus === "ONLINE" ? "AWAITING_PROBE" : hwStatus)}
+            />
+          </div>
+        }
+        footer={
+          <div className="flex flex-col items-center justify-between gap-3 sm:flex-row">
+            <p className="text-center font-mono-tech text-[11px] text-[#94a3b8] sm:text-left">
+              {renderMode === "3d"
+                ? "Drag to orbit · LEDs reflect authentic backend state only"
+                : "Mobile & accessible static hardware schematic · LEDs reflect real state only"}
+            </p>
+            {renderMode === "3d" && (
+              <HardwareCameraControls
+                presets={CAMERA_PRESETS}
+                value={cameraPreset}
+                onChange={(id) => setCameraPreset(id as SpatialCameraPreset)}
+              />
+            )}
+          </div>
+        }
+      >
+        <SpatialHardwareViewport
+          assetId="NP-3D-GW-01"
+          status={hwStatus}
+          label={activeAgent?.agent_name ?? null}
+          cameraPreset={cameraPreset}
+          lightingPreset="hardware_studio"
+          onRenderModeChange={setRenderMode}
+          className="h-[225px] sm:h-[285px] lg:h-[330px]"
+        />
+      </HardwareStage>
 
-      {/* Read-Only & Non-Admin Capability Transparency Banner (SEC-004, SEC-005, LM-014) */}
-      <div className="flex flex-wrap items-start gap-2.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-[12.5px] text-[var(--text-secondary)]">
+      {/* Read-Only Host Posture Advisory */}
+      <div className="flex items-start gap-2.5 rounded-[14px] border border-white/[0.09] bg-[#0a101d]/75 px-4 py-3 text-[12.5px] text-[var(--text-secondary)]">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#60a5fa]" aria-hidden="true" />
         <p>
           <strong className="text-[var(--text-primary)]">Read-Only Host Posture:</strong>{" "}
-          NetPhantom never modifies OS network configurations. Optional packet header metadata
-          inspection (<span className="font-mono-tech">Scapy/tshark</span>) is disabled by default
-          and requires explicit local host opt-in (cannot be triggered remotely).
+          NetPhantom never modifies OS network settings. Optional packet metadata inspection (
+          <span className="font-mono-tech">Scapy/tshark</span>) stays disabled by default and
+          requires explicit local host opt-in.
         </p>
       </div>
 
       {/* Demo Sandbox Isolation Gate (DEC-003) */}
       {!canAccessReal ? (
-        <Panel provenanceRail="real">
-          <PanelBody>
-            <PermissionGate
-              title="No Local Agent Connected — Demo Sandbox Isolation"
-              description="Real local agent enrollment, heartbeat controls, and live host metrics are strictly restricted to authenticated Operators (HTTP 403 enforced server-side). Simulated data is never displayed inside Local Monitor."
-              onSwitchToOperator={() => void handleSwitchOperator()}
-            />
-          </PanelBody>
-        </Panel>
+        <SpatialPanel provenance="real" className="p-5">
+          <PermissionGate
+            title="No Local Agent Connected — Demo Sandbox Isolation"
+            description="Real local agent enrollment, heartbeat controls, and live host metrics are strictly restricted to authenticated Operators (HTTP 403 enforced server-side). Simulated data is never displayed inside Local Monitor."
+            onSwitchToOperator={() => void handleSwitchOperator()}
+          />
+        </SpatialPanel>
       ) : agentsQuery.isLoading ? (
         <div aria-busy="true" className="space-y-4">
-          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-20 w-full" />
           <Skeleton className="h-64 w-full" />
         </div>
       ) : agentsQuery.isError ? (
@@ -276,41 +363,37 @@ export function LocalMonitorPage() {
               ? agentsQuery.error.message
               : "Unexpected API error."
           }
-          requestId={agentsQuery.error instanceof ApiError ? agentsQuery.error.requestId : undefined}
+          requestId={
+            agentsQuery.error instanceof ApiError ? agentsQuery.error.requestId : undefined
+          }
           onRetry={() => void agentsQuery.refetch()}
         />
       ) : agents.length === 0 ? (
-        <Panel provenanceRail="real">
-          <PanelHeader>
-            <PanelTitle>Windows Local Agent Setup</PanelTitle>
-            <StatusIndicator status="NO_ACTIVE_AGENT" />
-          </PanelHeader>
-          <PanelBody className="space-y-4">
-            <EmptyState
-              icon={Activity}
-              title="No active local agent connected"
-              description="Last heartbeat: never. Enroll a local Windows monitoring agent to generate a one-time SHA-256 hashed Bearer credential. No invented measurements are ever displayed while disconnected."
-              action={
-                <Button onClick={() => setEnrollOpen(true)}>
-                  <KeyRound className="h-4 w-4" aria-hidden="true" />
-                  Enroll Windows Agent
-                </Button>
-              }
-            />
-            <MilestoneReadinessBanner
-              phaseLabel="Windows Agent Ready"
-              title="Enroll & Connect Your Local Windows Monitoring Agent"
-              description="Generate a one-time SHA-256 hashed Bearer credential, launch the standalone Python agent on your Windows host, and stream genuine psutil system metrics and read-only DNS/gateway/ICMP probes over HTTPS."
-            />
-          </PanelBody>
-        </Panel>
+        <SpatialPanel provenance="real" className="space-y-4 p-5">
+          <EmptyState
+            icon={Activity}
+            title="No active local agent connected"
+            description="Last heartbeat: never. Enroll a local Windows monitoring agent to generate a one-time SHA-256 hashed Bearer credential. No invented measurements are ever displayed while disconnected."
+            action={
+              <Button onClick={() => setEnrollOpen(true)}>
+                <KeyRound className="h-4 w-4" aria-hidden="true" />
+                Enroll Windows Agent
+              </Button>
+            }
+          />
+          <MilestoneReadinessBanner
+            phaseLabel="Windows Agent Ready"
+            title="Enroll & Connect Your Local Windows Monitoring Agent"
+            description="Generate a one-time SHA-256 hashed Bearer credential, launch the standalone Python agent on your Windows host, and stream genuine psutil system metrics and read-only DNS/gateway/ICMP probes over HTTPS."
+          />
+        </SpatialPanel>
       ) : (
-        <>
-          {/* Agent Selector & Metadata Bar */}
-          <Panel provenanceRail="real">
-            <PanelHeader>
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="w-[240px]">
+        <div className="space-y-5">
+          {/* Concept B Liquid-Glass Agent Control Toolbar */}
+          <SpatialToolbar
+            left={
+              <>
+                <div className="w-full sm:w-[250px]">
                   <Select value={activeAgent?.agent_id ?? ""} onValueChange={setSelectedAgentId}>
                     <SelectTrigger aria-label="Select enrolled local agent">
                       <SelectValue placeholder="Select local agent" />
@@ -324,162 +407,83 @@ export function LocalMonitorPage() {
                     </SelectContent>
                   </Select>
                 </div>
-                {activeAgent && <StatusIndicator status={activeAgent.status} />}
                 {activeAgent && (
                   <Badge variant="rcode" size="sm">
                     {activeAgent.token_prefix}…
                   </Badge>
                 )}
-              </div>
-
-              {activeAgent && activeAgent.status !== "REVOKED" && (
-                <Button
-                  variant="destructive-ghost"
-                  size="sm"
-                  onClick={() => setRevokeTarget(activeAgent)}
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  Revoke Token
-                </Button>
-              )}
-            </PanelHeader>
-
-            {/* Stage-by-Stage 3-Segment Connectivity Health Bar (Genuine PostgreSQL Diagnostics) */}
-            <div className="grid divide-y divide-[var(--border-subtle)] border-b border-[var(--border-subtle)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-              <div className="p-4">
-                <div className="flex items-center justify-between text-[12px] text-[var(--text-muted)]">
-                  <span className="inline-flex items-center gap-1.5 font-medium">
-                    <Router className="h-3.5 w-3.5" aria-hidden="true" />
-                    1. Local Gateway
-                  </span>
-                  <StatusIndicator
-                    status={
-                      latestProbePoint?.gateway_rtt_ms !== null &&
-                      latestProbePoint?.gateway_rtt_ms !== undefined
-                        ? "ONLINE"
-                        : "OFFLINE"
-                    }
-                    label={
-                      latestProbePoint?.gateway_rtt_ms !== null &&
-                      latestProbePoint?.gateway_rtt_ms !== undefined
-                        ? "Reachable"
-                        : "Awaiting Probe"
-                    }
-                  />
-                </div>
-                <p className="mt-1.5 font-mono-tech text-[13px] text-[var(--text-secondary)]">
-                  RTT: {formatMetric(latestProbePoint?.gateway_rtt_ms, " ms")} · Loss:{" "}
-                  {formatMetric(latestProbePoint?.gateway_loss_pct, "%")}
-                </p>
-              </div>
-              <div className="p-4">
-                <div className="flex items-center justify-between text-[12px] text-[var(--text-muted)]">
-                  <span className="inline-flex items-center gap-1.5 font-medium">
-                    <Globe className="h-3.5 w-3.5" aria-hidden="true" />
-                    2. DNS Resolver
-                  </span>
-                  <StatusIndicator
-                    status={
-                      latestProbePoint?.dns_rcode === "NOERROR"
-                        ? "ONLINE"
-                        : latestProbePoint?.dns_rcode
-                          ? "DEGRADED"
-                          : "OFFLINE"
-                    }
-                    label={latestProbePoint?.dns_rcode ?? "Awaiting Probe"}
-                  />
-                </div>
-                <p className="mt-1.5 font-mono-tech text-[13px] text-[var(--text-secondary)]">
-                  RTT: {formatMetric(latestProbePoint?.dns_rtt_ms, " ms")} · Resolver:{" "}
-                  {latestProbePoint?.dns_resolver ?? activeAgent?.probe_config.reference_dns ?? "—"}
-                </p>
-              </div>
-              <div className="p-4">
-                <div className="flex items-center justify-between text-[12px] text-[var(--text-muted)]">
-                  <span className="inline-flex items-center gap-1.5 font-medium">
-                    <Network className="h-3.5 w-3.5" aria-hidden="true" />
-                    3. Internet &amp; Classification
-                  </span>
-                  <StatusIndicator
-                    status={
-                      latestProbePoint?.internet_reachable === true
-                        ? "ONLINE"
-                        : latestProbePoint?.internet_reachable === false
-                          ? "DEGRADED"
-                          : "OFFLINE"
-                    }
-                    label={connectivityState ?? "Awaiting Probe"}
-                  />
-                </div>
-                <p className="mt-1.5 font-mono-tech text-[13px] text-[var(--text-secondary)]">
-                  Loss: {formatMetric(latestProbePoint?.packet_loss_pct, "%")} · Jitter:{" "}
-                  {formatMetric(latestProbePoint?.jitter_ms, " ms")}
-                </p>
-                {classificationSummary && (
-                  <p className="mt-1 text-[11.5px] text-[var(--text-muted)]">
-                    {classificationSummary}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <MetricStrip
-              ariaLabel="Selected local agent host metrics"
-              items={[
-                {
-                  id: "lm-cpu-mem",
-                  label: "Host CPU / Memory",
-                  value:
-                    cpuPct !== null || memPct !== null
-                      ? `${formatMetric(cpuPct, "%")} / ${formatMetric(memPct, "%")}`
-                      : "—",
-                  sublabel: activeAgent?.os_name ?? "Host OS pending",
-                  tone: cpuPct !== null ? "default" : "muted",
-                },
-                {
-                  id: "lm-throughput",
-                  label: "NIC Throughput (RX / TX)",
-                  value:
-                    latestSystemPoint?.throughput_rx_kbps !== null &&
-                    latestSystemPoint?.throughput_rx_kbps !== undefined
-                      ? `${formatMetric(latestSystemPoint.throughput_rx_kbps, " kbps")} / ${formatMetric(latestSystemPoint.throughput_tx_kbps, " kbps")}`
-                      : "—",
-                  sublabel:
-                    latestSystemPoint?.interface_errors !== null &&
-                    latestSystemPoint?.interface_errors !== undefined
-                      ? `Errors/drops: ${latestSystemPoint.interface_errors}`
-                      : `Interval ${activeAgent?.probe_config.interval_seconds ?? 5}s`,
-                  tone: latestSystemPoint ? "default" : "muted",
-                },
-                {
-                  id: "lm-hb",
-                  label: "Last Heartbeat",
-                  value: activeAgent?.last_heartbeat_at
-                    ? formatRelativeTime(activeAgent.last_heartbeat_at)
-                    : "Never",
-                  sublabel: activeAgent?.agent_version
-                    ? `Agent v${activeAgent.agent_version}`
-                    : "Awaiting connection",
-                  tone: activeAgent?.status === "ONLINE" ? "default" : "muted",
-                },
-                {
-                  id: "lm-pkt",
-                  label: "Packet Metadata",
-                  value: activeAgent?.packet_inspection_opted_in ? "Opted In" : "Disabled",
-                  sublabel: `${seriesItems.length} sample(s) in ${timeWindow}`,
-                  tone: "muted",
-                },
-              ]}
-            />
-
-            <PanelBody className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono-tech text-[11.5px] text-[var(--text-muted)]">
-                  PostgreSQL `network_metrics` · Source: REAL_AGENT
-                </span>
+              </>
+            }
+            right={
+              <>
                 <TimeRangeControl value={timeWindow} onChange={setTimeWindow} />
-              </div>
+                {activeAgent && activeAgent.status !== "REVOKED" && (
+                  <Button
+                    variant="destructive-ghost"
+                    size="sm"
+                    onClick={() => setRevokeTarget(activeAgent)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Revoke Token
+                  </Button>
+                )}
+              </>
+            }
+          />
 
+          {/* Concept C Precision 3-Hop Diagnostic Rail */}
+          <DiagnosticRail
+            stages={[
+              {
+                code: "HOP-01",
+                title: "Local Gateway",
+                status:
+                  latestProbePoint?.gateway_rtt_ms !== null &&
+                  latestProbePoint?.gateway_rtt_ms !== undefined
+                    ? "ONLINE"
+                    : "OFFLINE",
+                statusLabel:
+                  latestProbePoint?.gateway_rtt_ms !== null &&
+                  latestProbePoint?.gateway_rtt_ms !== undefined
+                    ? "Reachable"
+                    : "Awaiting Probe",
+                primaryMetric: formatMetric(latestProbePoint?.gateway_rtt_ms, " ms"),
+                secondaryMetric: `Loss ${formatMetric(latestProbePoint?.gateway_loss_pct, "%")}`,
+              },
+              {
+                code: "HOP-02",
+                title: "DNS Resolver",
+                status:
+                  latestProbePoint?.dns_rcode === "NOERROR"
+                    ? "ONLINE"
+                    : latestProbePoint?.dns_rcode
+                      ? "DEGRADED"
+                      : "OFFLINE",
+                statusLabel: latestProbePoint?.dns_rcode ?? "Awaiting Probe",
+                primaryMetric: formatMetric(latestProbePoint?.dns_rtt_ms, " ms"),
+                secondaryMetric: `Ref ${latestProbePoint?.dns_resolver ?? activeAgent?.probe_config.reference_dns ?? "—"}`,
+              },
+              {
+                code: "HOP-03",
+                title: "Edge ICMP & Classification",
+                status:
+                  latestProbePoint?.internet_reachable === true
+                    ? "ONLINE"
+                    : latestProbePoint?.internet_reachable === false
+                      ? "DEGRADED"
+                      : "OFFLINE",
+                statusLabel: connectivityState ?? "Awaiting Probe",
+                primaryMetric: formatMetric(latestProbePoint?.latency_avg_ms, " ms"),
+                secondaryMetric: `Loss ${formatMetric(latestProbePoint?.packet_loss_pct, "%")} · Jit ${formatMetric(latestProbePoint?.jitter_ms, " ms")}`,
+                note: classificationSummary,
+              },
+            ]}
+          />
+
+          {/* Asymmetric Concept B Liquid-Glass Telemetry + Host Inspector Composition */}
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+            {/* Primary Time-Series Surface */}
+            <SpatialPanel provenance="real" className="p-4 sm:p-5 xl:col-span-8">
               {seriesQuery.isError ? (
                 <ErrorPanel
                   title="Unable to load telemetry series"
@@ -494,11 +498,11 @@ export function LocalMonitorPage() {
                   onRetry={() => void seriesQuery.refetch()}
                 />
               ) : seriesQuery.isLoading ? (
-                <Skeleton className="h-56 w-full" />
+                <Skeleton className="h-64 w-full" />
               ) : (
                 <TelemetryChartFrame
                   title="Host Latency, Gateway RTT & Jitter"
-                  subtitle={`Real local OS measurements (${timeWindow}) · connectNulls=false`}
+                  subtitle={`PostgreSQL network_metrics (${timeWindow}) · ${seriesItems.length} sample(s) · connectNulls=false`}
                   unit="ms"
                   source="REAL_AGENT"
                   primaryLabel="Avg Latency"
@@ -508,19 +512,58 @@ export function LocalMonitorPage() {
                   emptyDescription="Agent credential is active on the backend. Live psutil interface counters, Windows ICMP latency/loss, gateway reachability, and dnspython telemetry populate automatically once the local agent streams its first batch."
                 />
               )}
+            </SpatialPanel>
+
+            {/* Right Glass Inspector: Dedicated Host Resources (2x2 Opaque Numeric Wells) */}
+            <GlassInspector
+              title="Host Resource Telemetry"
+              subtitle="Genuine psutil & probe counters · null preserved"
+              badge={<ProvenanceBadge source="REAL_AGENT" size="sm" />}
+              className="xl:col-span-4"
+            >
+              <div className="grid grid-cols-2 gap-3">
+                <TelemetryOverlay
+                  label="Host CPU"
+                  value={formatMetric(cpuPct, "%")}
+                  sublabel={activeAgent?.os_name ?? "OS pending"}
+                  tone={cpuPct !== null ? "default" : "muted"}
+                />
+                <TelemetryOverlay
+                  label="Host Memory"
+                  value={formatMetric(memPct, "%")}
+                  sublabel={diskCount !== null ? `${diskCount} fixed disk(s)` : "Disk pending"}
+                  tone={memPct !== null ? "default" : "muted"}
+                />
+                <TelemetryOverlay
+                  label="NIC RX Rate"
+                  value={formatMetric(latestSystemPoint?.throughput_rx_kbps, " kbps")}
+                  sublabel={nicName ?? "Interface pending"}
+                  tone={latestSystemPoint?.throughput_rx_kbps != null ? "good" : "muted"}
+                />
+                <TelemetryOverlay
+                  label="NIC TX Rate"
+                  value={formatMetric(latestSystemPoint?.throughput_tx_kbps, " kbps")}
+                  sublabel={
+                    latestSystemPoint?.interface_errors != null
+                      ? `Errors/drops: ${latestSystemPoint.interface_errors}`
+                      : `Interval ${activeAgent?.probe_config.interval_seconds ?? 5}s`
+                  }
+                  tone={latestSystemPoint?.throughput_tx_kbps != null ? "default" : "muted"}
+                />
+              </div>
 
               {activeAgent?.status === "REVOKED" && (
-                <div className="flex items-center gap-2 rounded-[var(--radius-md)] border border-[#ef4444]/50 bg-[#341319]/60 px-3.5 py-2.5 text-[12.5px] text-[#fca5a5]">
+                <div className="mt-4 flex items-center gap-2 rounded-xl border border-[#ef4444]/50 bg-[#341319]/75 px-3.5 py-2.5 text-[12px] text-[#fca5a5]">
                   <ShieldOff className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>
-                    This agent token was permanently revoked. Enroll a new agent credential to
-                    resume local monitoring.
+                    This agent token was permanently revoked. Enroll a new credential to resume
+                    local monitoring.
                   </span>
                 </div>
               )}
-            </PanelBody>
-          </Panel>
-        </>
+            </GlassInspector>
+          </div>
+        </div>
       )}
 
       {/* Probe Config Slide-Over Drawer (FR-008, SEC-008) */}
@@ -534,7 +577,10 @@ export function LocalMonitorPage() {
           </DialogHeader>
           <DialogBody className="space-y-4">
             {cfgError && (
-              <div role="alert" className="rounded-[var(--radius-md)] border border-[#ef4444]/60 bg-[#341319] px-3 py-2 text-[12.5px] text-[#fca5a5]">
+              <div
+                role="alert"
+                className="rounded-[var(--radius-md)] border border-[#ef4444]/60 bg-[#341319] px-3 py-2 text-[12.5px] text-[#fca5a5]"
+              >
                 {cfgError}
               </div>
             )}
@@ -581,7 +627,9 @@ export function LocalMonitorPage() {
             </Button>
             <Button
               loading={updateConfigMutation.isPending}
-              onClick={() => activeAgent && updateConfigMutation.mutate({ agentId: activeAgent.agent_id })}
+              onClick={() =>
+                activeAgent && updateConfigMutation.mutate({ agentId: activeAgent.agent_id })
+              }
             >
               Save Probe Config
             </Button>
