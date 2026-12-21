@@ -4,7 +4,7 @@
 | :--- | :--- |
 | **Document ID** | `NP-DOC-08` |
 | **Version** | `1.0.0` (Phase 0 Baseline) |
-| **Status** | Approved Phase 0 Baseline — Phase 1 Active |
+| **Status** | Approved Phase 0 & Phase 1 Baselines — Phase 2 Active |
 | **Date** | `2026-12-21` |
 
 ---
@@ -71,12 +71,12 @@ flowchart LR
 - **Testing Procedures**: Architectural design walkthrough, threat-model checklist review, schema constraint dry-run against `FR-001`.
 - **Known Risks**: `RSK-001` (Embarko 256 MB RAM vs. ML libraries), `RSK-002` (WebSocket blocking on Embarko), `RSK-008` (telemetry table growth).
 - **Completion Checklist**:
-  - [ ] Embarko hosting constraints verified against official documentation
-  - [ ] Modular monolith, agent, and simulator boundaries documented
-  - [ ] PostgreSQL ERD with `REAL_AGENT` / `SIMULATED_ENGINE` constraints complete
-  - [ ] REST, WebSocket, and polling fallback contracts defined
-  - [ ] 4-layer PhantomAI Pydantic schemas & threat model reviewed
-  - [ ] Stakeholder approval to proceed to Phase 2
+  - [x] Embarko hosting constraints verified against official documentation (`docs/architecture/11_DEPLOYMENT_ARCHITECTURE.md`)
+  - [x] Modular monolith, agent, and simulator boundaries documented
+  - [x] PostgreSQL ERD with `REAL_AGENT` / `SIMULATED_ENGINE` constraints complete
+  - [x] REST, WebSocket, and polling fallback contracts defined
+  - [x] 4-layer PhantomAI Pydantic schemas & threat model reviewed
+  - [x] Stakeholder approval to proceed to Phase 2 (Approved `2026-12-21`; `ADR-011`–`ADR-018` recorded subject to validation gates)
 
 ---
 
