@@ -240,12 +240,14 @@ async def test_https_transport_auth_tls_timeout_and_recovery(tmp_path: Path) -> 
     assert r_ok.accepted_count == 2
     assert buf.pending_count() == 0
 
-    # Permanent 409 client error drops poison-pill batch without infinite retries
+    # Genuine 409 conflict quarantines batch (never silently deletes) without infinite retries
     buf.enqueue(_sample_record(3))
     state["mode"] = "409"
     r_409 = await transport.flush_buffer_once(buf)
-    assert r_409.kind == "PERMANENT_CLIENT_ERROR"
+    assert r_409.kind == "QUARANTINED"
+    assert r_409.quarantine_reason == "HTTP_409_CONFLICT"
     assert buf.pending_count() == 0
+    assert buf.quarantined_count() == 1
 
     # Revoked token (401) permanently halts transport
     buf.enqueue(_sample_record(4))
