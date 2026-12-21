@@ -63,7 +63,7 @@ def test_embarko_manifest_valid_and_secret_free() -> None:
 
 
 def test_modular_monolith_import_boundaries() -> None:
-    """Ensure simulation/ and ai_engine/ remain strictly decoupled from FastAPI & SQLAlchemy."""
+    """Ensure simulation/ and ai_engine/ stay decoupled and never import hidden fault truth."""
     forbidden_roots = {"fastapi", "sqlalchemy", "starlette"}
     for pkg in ("simulation", "ai_engine"):
         pkg_dir = BACKEND_ROOT / "app" / pkg
@@ -73,5 +73,7 @@ def test_modular_monolith_import_boundaries() -> None:
                 if isinstance(node, ast.Import):
                     for alias in node.names:
                         assert alias.name.split(".")[0] not in forbidden_roots
+                        assert "fault_truth_repo" not in alias.name
                 elif isinstance(node, ast.ImportFrom) and node.module:
                     assert node.module.split(".")[0] not in forbidden_roots
+                    assert "fault_truth_repo" not in node.module

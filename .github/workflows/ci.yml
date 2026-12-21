@@ -11,11 +11,30 @@ permissions:
 
 jobs:
   backend-checks:
-    name: Backend Lint, Typecheck & Tests
+    name: Backend Lint, Typecheck, Alembic & PostgreSQL Tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: netphantom
+          POSTGRES_PASSWORD: netphantom_ci_password
+          POSTGRES_DB: netphantom_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd="pg_isready -U netphantom -d netphantom_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
     defaults:
       run:
         working-directory: backend
+    env:
+      APP_ENV: test
+      DATABASE_URL: postgresql+asyncpg://netphantom:netphantom_ci_password@127.0.0.1:5433/netphantom_test
+      JWT_SECRET_KEY: ci-test-jwt-secret-key-at-least-32-bytes-long
+      CRON_SECRET: ci-test-cron-secret
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -30,10 +49,15 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt -r requirements-dev.txt
       - name: Ruff lint
-        run: ruff check app tests main.py
+        run: ruff check app tests main.py alembic
       - name: Mypy typecheck
         run: mypy app main.py
-      - name: Pytest suite
+      - name: Alembic migration round-trip on PostgreSQL 16
+        run: |
+          alembic upgrade head
+          alembic downgrade base
+          alembic upgrade head
+      - name: Pytest suite (including PostgreSQL provenance negative tests)
         run: pytest -v
 
   agent-checks:

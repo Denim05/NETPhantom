@@ -30,7 +30,9 @@ class Settings(BaseSettings):
 
     # PostgreSQL 16+ required — never silently substitute SQLite (DEC-001)
     database_url: SecretStr = Field(
-        default=SecretStr("postgresql+asyncpg://netphantom:local_dev_only@localhost:5432/netphantom")
+        default=SecretStr(
+            "postgresql+asyncpg://netphantom:netphantom_local_dev@localhost:5433/netphantom"
+        )
     )
 
     # Operator Auth & Demo Sandbox (DEC-003)
