@@ -69,11 +69,23 @@ async def test_windows_signal_handler_installation_and_graceful_shutdown(tmp_pat
     assert SAMPLE_WIN_CRED not in stream.getvalue()
 
 
-async def test_windows_future_milestone_probes_raise_not_implemented() -> None:
+async def test_windows_milestone_43_read_only_probes_loopback_and_discovery() -> None:
     adapter = WindowsPlatformAdapter()
-    with pytest.raises(NotImplementedError, match="Milestone 4.3"):
-        await adapter.get_default_gateway()
-    with pytest.raises(NotImplementedError, match="Milestone 4.3"):
-        await adapter.get_system_dns_resolvers()
-    with pytest.raises(NotImplementedError, match="Milestone 4.3"):
-        await adapter.ping_host("1.1.1.1")
+
+    # Read-only gateway & DNS discovery must return valid types without raising
+    gateway = await adapter.get_default_gateway()
+    assert gateway is None or isinstance(gateway, str)
+
+    resolvers = await adapter.get_system_dns_resolvers()
+    assert isinstance(resolvers, list)
+
+    # Loopback ICMP ping is always locally safe and requires no external internet
+    ping_res = await adapter.ping_host("127.0.0.1", count=2, timeout_ms=1000)
+    assert ping_res.target == "127.0.0.1"
+    assert ping_res.packets_sent == 2
+    assert ping_res.packets_received == 2
+    assert ping_res.packet_loss_pct == 0.0
+    assert ping_res.latency_avg_ms is not None
+    assert ping_res.latency_min_ms is not None
+    assert ping_res.latency_max_ms is not None
+    assert ping_res.timed_out is False

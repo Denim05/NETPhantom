@@ -25,6 +25,7 @@ from pydantic import (
 )
 
 from netphantom_agent.errors import AgentConfigError
+from netphantom_agent.probes.validation import validate_hostname, validate_probe_target
 
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
 LogFormat = Literal["json", "text"]
@@ -46,7 +47,14 @@ class AgentConfig(BaseModel):
     agent_id: str
     agent_token: SecretStr
     interval_seconds: int = Field(default=5, ge=2, le=60)
+    probe_interval_seconds: int = Field(default=30, ge=5, le=300)
     heartbeat_interval_seconds: int = Field(default=10, ge=5, le=120)
+    dns_targets: tuple[str, ...] = Field(default=("example.com", "cloudflare.com"))
+    dns_timeout_seconds: float = Field(default=3.0, ge=0.5, le=10.0)
+    dns_max_retries: int = Field(default=1, ge=0, le=3)
+    latency_targets: tuple[str, ...] = Field(default=("1.1.1.1", "8.8.8.8"))
+    ping_count: int = Field(default=4, ge=1, le=10)
+    ping_timeout_ms: int = Field(default=1500, ge=250, le=5000)
     allow_insecure_localhost: bool = False
     # P2 Stretch — MUST default to False and require explicit local host consent (SEC-004, DEC-005)
     enable_packet_inspection: bool = False
@@ -82,6 +90,20 @@ class AgentConfig(BaseModel):
             raise ValueError("agent_token must be at least 12 characters long.")
         return SecretStr(raw)
 
+    @field_validator("dns_targets")
+    @classmethod
+    def validate_dns_targets(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if len(value) > 10:
+            raise ValueError("dns_targets may contain at most 10 hostnames.")
+        return tuple(validate_hostname(item) for item in value)
+
+    @field_validator("latency_targets")
+    @classmethod
+    def validate_latency_targets(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if len(value) > 10:
+            raise ValueError("latency_targets may contain at most 10 targets.")
+        return tuple(validate_probe_target(item) for item in value)
+
     @model_validator(mode="after")
     def validate_security_invariants(self) -> AgentConfig:
         parsed = urlparse(self.server_url)
@@ -110,7 +132,14 @@ class AgentConfig(BaseModel):
             "agent_id": self.agent_id,
             "token_prefix": mask_token_prefix(self.agent_token.get_secret_value()),
             "interval_seconds": self.interval_seconds,
+            "probe_interval_seconds": self.probe_interval_seconds,
             "heartbeat_interval_seconds": self.heartbeat_interval_seconds,
+            "dns_targets": list(self.dns_targets),
+            "dns_timeout_seconds": self.dns_timeout_seconds,
+            "dns_max_retries": self.dns_max_retries,
+            "latency_targets": list(self.latency_targets),
+            "ping_count": self.ping_count,
+            "ping_timeout_ms": self.ping_timeout_ms,
             "allow_insecure_localhost": self.allow_insecure_localhost,
             "enable_packet_inspection": self.enable_packet_inspection,
             "max_buffer_mb": self.max_buffer_mb,
@@ -177,6 +206,22 @@ def load_agent_config(
         payload["agent_token"] = SecretStr(merged_env["NETPHANTOM_AGENT_TOKEN"])
     if "NETPHANTOM_INTERVAL_SECONDS" in merged_env:
         payload["interval_seconds"] = int(merged_env["NETPHANTOM_INTERVAL_SECONDS"])
+    if "NETPHANTOM_PROBE_INTERVAL_SECONDS" in merged_env:
+        payload["probe_interval_seconds"] = int(merged_env["NETPHANTOM_PROBE_INTERVAL_SECONDS"])
+    if "NETPHANTOM_DNS_TARGETS" in merged_env:
+        raw_dns = merged_env["NETPHANTOM_DNS_TARGETS"].strip()
+        payload["dns_targets"] = tuple(p.strip() for p in raw_dns.split(",") if p.strip())
+    if "NETPHANTOM_DNS_TIMEOUT_SECONDS" in merged_env:
+        payload["dns_timeout_seconds"] = float(merged_env["NETPHANTOM_DNS_TIMEOUT_SECONDS"])
+    if "NETPHANTOM_DNS_MAX_RETRIES" in merged_env:
+        payload["dns_max_retries"] = int(merged_env["NETPHANTOM_DNS_MAX_RETRIES"])
+    if "NETPHANTOM_LATENCY_TARGETS" in merged_env:
+        raw_lat = merged_env["NETPHANTOM_LATENCY_TARGETS"].strip()
+        payload["latency_targets"] = tuple(p.strip() for p in raw_lat.split(",") if p.strip())
+    if "NETPHANTOM_PING_COUNT" in merged_env:
+        payload["ping_count"] = int(merged_env["NETPHANTOM_PING_COUNT"])
+    if "NETPHANTOM_PING_TIMEOUT_MS" in merged_env:
+        payload["ping_timeout_ms"] = int(merged_env["NETPHANTOM_PING_TIMEOUT_MS"])
     if "NETPHANTOM_HEARTBEAT_INTERVAL_SECONDS" in merged_env:
         payload["heartbeat_interval_seconds"] = int(
             merged_env["NETPHANTOM_HEARTBEAT_INTERVAL_SECONDS"]

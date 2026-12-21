@@ -20,9 +20,11 @@ from netphantom_agent.platform import (
     PlatformNetworkAdapter,
     create_platform_adapter,
 )
+from netphantom_agent.probes import NetworkDiagnosticProbeCollector, NetworkDiagnosticSnapshot
 
 ShutdownHook = Callable[[], Awaitable[None] | None]
 SnapshotCallback = Callable[[SystemMetricsSnapshot], Awaitable[None] | None]
+DiagnosticCallback = Callable[[NetworkDiagnosticSnapshot], Awaitable[None] | None]
 
 
 class AgentState(StrEnum):
@@ -56,21 +58,30 @@ class AgentLifecycleManager:
         logger: logging.Logger | None = None,
         metrics_collector: SystemMetricsCollector | None = None,
         on_snapshot: SnapshotCallback | None = None,
+        probe_collector: NetworkDiagnosticProbeCollector | None = None,
+        on_diagnostic_snapshot: DiagnosticCallback | None = None,
     ) -> None:
         self._config = config
         self._adapter = adapter
         self._logger = logger
         self._metrics_collector = metrics_collector
         self._on_snapshot = on_snapshot
+        self._probe_collector = probe_collector
+        self._on_diagnostic_snapshot = on_diagnostic_snapshot
         self._state: AgentState = AgentState.CREATED
         self._environment: HostEnvironmentInfo | None = None
         self._shutdown_event: asyncio.Event | None = None
         self._shutdown_hooks: list[ShutdownHook] = []
         self._samples_collected: int = 0
+        self._probe_cycles_collected: int = 0
 
     @property
     def samples_collected(self) -> int:
         return self._samples_collected
+
+    @property
+    def probe_cycles_collected(self) -> int:
+        return self._probe_cycles_collected
 
     @property
     def state(self) -> AgentState:
@@ -249,6 +260,54 @@ class AgentLifecycleManager:
                 if cb_result is not None:
                     await cb_result
 
+    async def _run_probes_loop(
+        self,
+        event: asyncio.Event,
+        *,
+        max_runtime_seconds: float | None,
+    ) -> None:
+        assert self._probe_collector is not None
+        loop = asyncio.get_running_loop()
+        deadline = (
+            loop.time() + max_runtime_seconds if max_runtime_seconds is not None else None
+        )
+
+        while not event.is_set():
+            wait_seconds = float(self._config.probe_interval_seconds)
+            if deadline is not None:
+                remaining = deadline - loop.time()
+                if remaining <= 0.0:
+                    break
+                wait_seconds = min(wait_seconds, remaining)
+
+            try:
+                await asyncio.wait_for(event.wait(), timeout=wait_seconds)
+                break
+            except TimeoutError:
+                pass
+
+            if deadline is not None and loop.time() >= deadline:
+                if wait_seconds < float(self._config.probe_interval_seconds):
+                    break
+
+            diag = await self._probe_collector.collect_async()
+            self._probe_cycles_collected += 1
+            self.logger.info(
+                "Network diagnostic probes completed",
+                extra={
+                    "source_type": diag.source_type,
+                    "cycle_no": self._probe_cycles_collected,
+                    "connectivity_state": diag.classification.state.value,
+                    "gateway_status": diag.gateway.status,
+                    "dns_probe_count": len(diag.dns_probes),
+                    "latency_probe_count": len(diag.latency_probes),
+                },
+            )
+            if self._on_diagnostic_snapshot is not None:
+                cb_result = self._on_diagnostic_snapshot(diag)
+                if cb_result is not None:
+                    await cb_result
+
     async def run(
         self,
         *,
@@ -278,13 +337,25 @@ class AgentLifecycleManager:
                 "agent_id": self._config.agent_id,
                 "server_url": self._config.server_url,
                 "interval_seconds": self._config.interval_seconds,
+                "probe_interval_seconds": self._config.probe_interval_seconds,
                 "metrics_collection_enabled": self._metrics_collector is not None,
+                "network_probes_enabled": self._probe_collector is not None,
             },
         )
 
         try:
+            loops: list[Awaitable[None]] = []
             if self._metrics_collector is not None:
-                await self._run_metrics_loop(event, max_runtime_seconds=max_runtime_seconds)
+                loops.append(
+                    self._run_metrics_loop(event, max_runtime_seconds=max_runtime_seconds)
+                )
+            if self._probe_collector is not None:
+                loops.append(
+                    self._run_probes_loop(event, max_runtime_seconds=max_runtime_seconds)
+                )
+
+            if loops:
+                await asyncio.gather(*loops)
             elif max_runtime_seconds is not None:
                 try:
                     await asyncio.wait_for(event.wait(), timeout=max_runtime_seconds)

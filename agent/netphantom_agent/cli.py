@@ -16,7 +16,8 @@ from netphantom_agent.errors import AgentConfigError, AgentError, ExitCode
 from netphantom_agent.lifecycle import AgentLifecycleManager
 from netphantom_agent.logging import configure_agent_logging
 from netphantom_agent.metrics import SystemMetricsCollector
-from netphantom_agent.platform import PlatformNetworkAdapter
+from netphantom_agent.platform import PlatformNetworkAdapter, create_platform_adapter
+from netphantom_agent.probes import NetworkDiagnosticProbeCollector
 
 
 def build_argument_parser() -> argparse.ArgumentParser:
@@ -101,6 +102,11 @@ def build_argument_parser() -> argparse.ArgumentParser:
         help="Delay in seconds between snapshots when --collect-samples > 1 (default 1.0).",
     )
     parser.add_argument(
+        "--run-probes",
+        action="store_true",
+        help="Run one read-only network diagnostic probe cycle locally, print JSON, and exit.",
+    )
+    parser.add_argument(
         "--max-runtime-seconds",
         type=float,
         default=None,
@@ -158,12 +164,25 @@ def main(
             secrets=(config.agent_token.get_secret_value(),),
             stream=err,
         )
+        resolved_adapter = adapter or create_platform_adapter()
         collector = SystemMetricsCollector(agent_id=config.agent_id, logger=logger)
+        probe_collector = NetworkDiagnosticProbeCollector(
+            agent_id=config.agent_id,
+            adapter=resolved_adapter,
+            dns_targets=config.dns_targets,
+            latency_targets=config.latency_targets,
+            dns_timeout_seconds=config.dns_timeout_seconds,
+            dns_max_retries=config.dns_max_retries,
+            ping_count=config.ping_count,
+            ping_timeout_ms=config.ping_timeout_ms,
+            logger=logger,
+        )
         manager = AgentLifecycleManager(
             config,
-            adapter=adapter,
+            adapter=resolved_adapter,
             logger=logger,
             metrics_collector=collector,
+            probe_collector=probe_collector,
         )
         env_info = manager.initialize()
 
@@ -194,6 +213,11 @@ def main(
 
             samples = asyncio.run(_collect_n())
             out.write(json.dumps({"samples": samples}, indent=2) + "\n")
+            return int(ExitCode.OK)
+
+        if args.run_probes:
+            diag = asyncio.run(probe_collector.collect_async())
+            out.write(json.dumps(diag.model_dump(mode="json"), indent=2) + "\n")
             return int(ExitCode.OK)
 
         if args.dry_run:

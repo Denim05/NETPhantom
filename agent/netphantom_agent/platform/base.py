@@ -21,6 +21,9 @@ class PingProbeResult:
     jitter_ms: float | None
     probe_method: str
     error: str | None = None
+    latency_min_ms: float | None = None
+    latency_max_ms: float | None = None
+    timed_out: bool = False
 
 
 @dataclass(frozen=True)
