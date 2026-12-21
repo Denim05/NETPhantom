@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from netphantom_agent import __version__
+from netphantom_agent.buffer import OfflineRingBuffer
 from netphantom_agent.config import load_agent_config
 from netphantom_agent.errors import AgentConfigError, AgentError, ExitCode
 from netphantom_agent.lifecycle import AgentLifecycleManager
@@ -18,6 +19,7 @@ from netphantom_agent.logging import configure_agent_logging
 from netphantom_agent.metrics import SystemMetricsCollector
 from netphantom_agent.platform import PlatformNetworkAdapter, create_platform_adapter
 from netphantom_agent.probes import NetworkDiagnosticProbeCollector
+from netphantom_agent.transport import AgentHttpsTransport
 
 
 def build_argument_parser() -> argparse.ArgumentParser:
@@ -224,8 +226,27 @@ def main(
             asyncio.run(manager.run(max_runtime_seconds=0.05, install_signals=False))
             return int(ExitCode.OK)
 
+        buffer_path = Path(env_info.data_dir) / "agent_buffer.db"
+        ring_buffer = OfflineRingBuffer(
+            buffer_path,
+            max_bytes=config.max_buffer_mb * 1024 * 1024,
+            max_age_seconds=config.max_buffer_hours * 3600,
+            logger=logger,
+        )
+        ring_buffer.open()
+        transport = AgentHttpsTransport(config, logger=logger)
+        live_manager = AgentLifecycleManager(
+            config,
+            adapter=resolved_adapter,
+            logger=logger,
+            metrics_collector=collector,
+            probe_collector=probe_collector,
+            buffer=ring_buffer,
+            transport=transport,
+        )
+        live_manager.initialize()
         asyncio.run(
-            manager.run(
+            live_manager.run(
                 max_runtime_seconds=args.max_runtime_seconds,
                 install_signals=True,
             )

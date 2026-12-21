@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
@@ -105,3 +105,68 @@ class AgentIdentityResponse(BaseModel):
     status: AgentStatus
     probe_config: dict[str, Any]
     packet_inspection_opted_in: bool
+
+
+class AgentHeartbeatRequest(StrictSchema):
+    """Read-only host liveness and capability report sent by an enrolled local agent."""
+
+    agent_version: str = Field(min_length=1, max_length=32)
+    os_name: str | None = Field(default=None, max_length=64)
+    os_version: str | None = Field(default=None, max_length=128)
+    capabilities: dict[str, Any] = Field(default_factory=dict)
+    packet_inspection_opted_in: bool = False
+    uptime_seconds: float | None = Field(default=None, ge=0.0)
+    buffer_pending_count: int = Field(default=0, ge=0)
+    dropped_buffer_count: int = Field(default=0, ge=0)
+
+
+class AgentHeartbeatResponse(BaseModel):
+    """Backend acknowledgement returning current probe configuration."""
+
+    agent_id: UUID
+    status: AgentStatus
+    server_time_utc: datetime
+    probe_config: dict[str, Any]
+    pending_commands: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class TelemetryRecordIn(StrictSchema):
+    """Single REAL_AGENT telemetry record matching PostgreSQL network_metrics constraints."""
+
+    sequence_no: int = Field(ge=1)
+    recorded_at: datetime
+    latency_avg_ms: float | None = Field(default=None, ge=0.0)
+    latency_p95_ms: float | None = Field(default=None, ge=0.0)
+    jitter_ms: float | None = Field(default=None, ge=0.0)
+    packet_loss_pct: float | None = Field(default=None, ge=0.0, le=100.0)
+    gateway_rtt_ms: float | None = Field(default=None, ge=0.0)
+    gateway_loss_pct: float | None = Field(default=None, ge=0.0, le=100.0)
+    dns_rtt_ms: float | None = Field(default=None, ge=0.0)
+    dns_rcode: str | None = Field(default=None, max_length=16)
+    dns_resolver: str | None = Field(default=None, max_length=64)
+    internet_reachable: bool | None = None
+    throughput_rx_kbps: float | None = Field(default=None, ge=0.0)
+    throughput_tx_kbps: float | None = Field(default=None, ge=0.0)
+    interface_errors: int | None = Field(default=None, ge=0)
+    link_utilization_pct: float | None = Field(default=None, ge=0.0, le=100.0)
+    connection_failures: int = Field(default=0, ge=0)
+    probe_details: dict[str, Any] = Field(default_factory=dict)
+
+
+class AgentTelemetryBatchRequest(StrictSchema):
+    """Idempotent REAL_AGENT telemetry batch (1-200 records, NP-ARCH-05)."""
+
+    batch_id: UUID
+    source_type: Literal["REAL_AGENT"] = "REAL_AGENT"
+    records: list[TelemetryRecordIn] = Field(min_length=1, max_length=200)
+
+
+class AgentTelemetryBatchResponse(BaseModel):
+    """202 Accepted response confirming persisted and deduplicated record counts."""
+
+    batch_id: UUID
+    source_type: Literal["REAL_AGENT"] = "REAL_AGENT"
+    session_id: UUID
+    accepted_count: int = Field(ge=0)
+    deduplicated_count: int = Field(ge=0)
+    anomalies_triggered: int = Field(default=0, ge=0)

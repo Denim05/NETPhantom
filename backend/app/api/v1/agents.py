@@ -16,10 +16,14 @@ from app.schemas.agent import (
     AgentConfigUpdateRequest,
     AgentEnrollRequest,
     AgentEnrollResponse,
+    AgentHeartbeatRequest,
+    AgentHeartbeatResponse,
     AgentIdentityResponse,
     AgentListResponse,
     AgentRevokeResponse,
     AgentSummaryResponse,
+    AgentTelemetryBatchRequest,
+    AgentTelemetryBatchResponse,
 )
 from app.services.agent_service import AgentService
 
@@ -98,3 +102,31 @@ async def verify_agent_identity(
         probe_config=agent.probe_config,
         packet_inspection_opted_in=agent.packet_inspection_opted_in,
     )
+
+
+@router.post("/{agent_id}/heartbeat", response_model=AgentHeartbeatResponse)
+async def agent_heartbeat(
+    payload: AgentHeartbeatRequest,
+    agent: Annotated[AgentRegistration, Depends(require_scoped_agent)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    bus: Annotated[RealtimeEventBus, Depends(get_event_bus)],
+) -> AgentHeartbeatResponse:
+    """Receive authenticated local agent liveness metadata and return active probe_config."""
+    svc = AgentService(session, bus)
+    return await svc.heartbeat(agent=agent, request=payload)
+
+
+@router.post(
+    "/{agent_id}/telemetry",
+    response_model=AgentTelemetryBatchResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def ingest_agent_telemetry(
+    payload: AgentTelemetryBatchRequest,
+    agent: Annotated[AgentRegistration, Depends(require_scoped_agent)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    bus: Annotated[RealtimeEventBus, Depends(get_event_bus)],
+) -> AgentTelemetryBatchResponse:
+    """Idempotently ingest 1-200 REAL_AGENT telemetry records with batch_id deduplication."""
+    svc = AgentService(session, bus)
+    return await svc.ingest_telemetry(agent=agent, request=payload)

@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from uuid import UUID
 
+from sqlalchemy import select, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AuthorizationError, ConflictError, NotFoundError
 from app.core.rbac import ActorPrincipal
 from app.core.security import generate_agent_token
 from app.models.agent import AgentRegistration
-from app.models.enums import AgentStatus, AuditActorType, DataSourceType
+from app.models.device import Device
+from app.models.enums import AgentStatus, AuditActorType, DataSourceType, SessionStatus
+from app.models.telemetry import MonitoringSession, NetworkMetric
 from app.realtime.event_bus import RealtimeEventBus
 from app.repositories.agent_repo import AgentRepository
 from app.repositories.audit_repo import AuditRepository
@@ -18,9 +23,13 @@ from app.schemas.agent import (
     AgentConfigUpdateRequest,
     AgentEnrollRequest,
     AgentEnrollResponse,
+    AgentHeartbeatRequest,
+    AgentHeartbeatResponse,
     AgentListResponse,
     AgentRevokeResponse,
     AgentSummaryResponse,
+    AgentTelemetryBatchRequest,
+    AgentTelemetryBatchResponse,
 )
 
 
@@ -213,4 +222,205 @@ class AgentService:
             last_heartbeat_at=updated.last_heartbeat_at,
             revoked_at=updated.revoked_at,
             created_at=updated.created_at,
+        )
+
+    async def heartbeat(
+        self,
+        *,
+        agent: AgentRegistration,
+        request: AgentHeartbeatRequest,
+    ) -> AgentHeartbeatResponse:
+        """Process an authenticated local agent heartbeat and transition to ONLINE."""
+        now = datetime.now(UTC)
+        previous_status = agent.status
+
+        agent.status = AgentStatus.ONLINE
+        agent.last_heartbeat_at = now
+        agent.agent_version = request.agent_version
+        if request.os_name is not None:
+            agent.os_name = request.os_name
+        if request.os_version is not None:
+            agent.os_version = request.os_version
+        agent.capabilities = {
+            **request.capabilities,
+            "buffer_pending_count": request.buffer_pending_count,
+            "dropped_buffer_count": request.dropped_buffer_count,
+            "uptime_seconds": request.uptime_seconds,
+        }
+        agent.packet_inspection_opted_in = request.packet_inspection_opted_in
+
+        dev_res = await self._session.execute(
+            select(Device).where(
+                Device.agent_registration_id == agent.id,
+                Device.source_type == DataSourceType.REAL_AGENT,
+            )
+        )
+        device = dev_res.scalar_one_or_none()
+        if device is not None:
+            device.status = "ONLINE"
+            device.last_seen_at = now
+            if request.os_name is not None:
+                device.os_platform = request.os_name
+
+        await self._session.commit()
+
+        if previous_status != AgentStatus.ONLINE:
+            payload = {
+                "agent_id": str(agent.id),
+                "device_id": str(device.id) if device is not None else None,
+                "previous_status": previous_status.value,
+                "status": AgentStatus.ONLINE.value,
+                "agent_name": agent.agent_name,
+            }
+            self._bus.publish(
+                event_type="agent.status",
+                source_type=DataSourceType.REAL_AGENT,
+                channel="real:overview",
+                payload=payload,
+            )
+            self._bus.publish(
+                event_type="agent.status",
+                source_type=DataSourceType.REAL_AGENT,
+                channel=f"real:agent:{agent.id}",
+                payload=payload,
+            )
+
+        return AgentHeartbeatResponse(
+            agent_id=agent.id,
+            status=agent.status,
+            server_time_utc=now,
+            probe_config=agent.probe_config,
+            pending_commands=[],
+        )
+
+    async def ingest_telemetry(
+        self,
+        *,
+        agent: AgentRegistration,
+        request: AgentTelemetryBatchRequest,
+    ) -> AgentTelemetryBatchResponse:
+        """Idempotently ingest a REAL_AGENT telemetry batch into PostgreSQL network_metrics."""
+        now = datetime.now(UTC)
+
+        dev_res = await self._session.execute(
+            select(Device).where(
+                Device.agent_registration_id == agent.id,
+                Device.source_type == DataSourceType.REAL_AGENT,
+            )
+        )
+        device = dev_res.scalar_one_or_none()
+        if device is None:
+            raise NotFoundError("Registered device record for local agent was not found.")
+
+        sess_res = await self._session.execute(
+            select(MonitoringSession)
+            .where(
+                MonitoringSession.agent_registration_id == agent.id,
+                MonitoringSession.source_type == DataSourceType.REAL_AGENT,
+                MonitoringSession.status == SessionStatus.RUNNING,
+            )
+            .order_by(MonitoringSession.started_at.desc())
+            .limit(1)
+        )
+        monitoring_session = sess_res.scalar_one_or_none()
+        if monitoring_session is None:
+            monitoring_session = MonitoringSession(
+                source_type=DataSourceType.REAL_AGENT,
+                agent_registration_id=agent.id,
+                simulated_network_id=None,
+                created_by_user_id=agent.owner_user_id,
+                is_demo_sandbox=False,
+                tick_interval_ms=int(agent.probe_config.get("interval_seconds", 5)) * 1000,
+                speed_multiplier=1.0,
+                status=SessionStatus.RUNNING,
+            )
+            self._session.add(monitoring_session)
+            await self._session.flush()
+
+        rows = [
+            {
+                "source_type": DataSourceType.REAL_AGENT,
+                "session_id": monitoring_session.id,
+                "device_id": device.id,
+                "batch_id": request.batch_id,
+                "sequence_no": rec.sequence_no,
+                "recorded_at": rec.recorded_at,
+                "latency_avg_ms": rec.latency_avg_ms,
+                "latency_p95_ms": rec.latency_p95_ms,
+                "jitter_ms": rec.jitter_ms,
+                "packet_loss_pct": rec.packet_loss_pct,
+                "gateway_rtt_ms": rec.gateway_rtt_ms,
+                "gateway_loss_pct": rec.gateway_loss_pct,
+                "dns_rtt_ms": rec.dns_rtt_ms,
+                "dns_rcode": rec.dns_rcode,
+                "dns_resolver": rec.dns_resolver,
+                "internet_reachable": rec.internet_reachable,
+                "throughput_rx_kbps": rec.throughput_rx_kbps,
+                "throughput_tx_kbps": rec.throughput_tx_kbps,
+                "interface_errors": rec.interface_errors,
+                "link_utilization_pct": rec.link_utilization_pct,
+                "connection_failures": rec.connection_failures,
+                "probe_details": rec.probe_details,
+            }
+            for rec in request.records
+        ]
+
+        insert_stmt = (
+            pg_insert(NetworkMetric)
+            .values(rows)
+            .on_conflict_do_nothing(
+                index_elements=["session_id", "batch_id", "sequence_no"],
+                index_where=text("batch_id IS NOT NULL"),
+            )
+            .returning(NetworkMetric.id)
+        )
+        inserted_ids = (await self._session.execute(insert_stmt)).scalars().all()
+        accepted_count = len(inserted_ids)
+        deduplicated_count = len(request.records) - accepted_count
+
+        monitoring_session.last_activity_at = now
+        agent.status = AgentStatus.ONLINE
+        agent.last_heartbeat_at = now
+        device.status = "ONLINE"
+        device.last_seen_at = now
+
+        await self._session.commit()
+
+        if accepted_count > 0:
+            latest = request.records[-1]
+            event_payload = {
+                "agent_id": str(agent.id),
+                "device_id": str(device.id),
+                "session_id": str(monitoring_session.id),
+                "batch_id": str(request.batch_id),
+                "accepted_count": accepted_count,
+                "recorded_at": latest.recorded_at.isoformat(),
+                "latency_avg_ms": latest.latency_avg_ms,
+                "packet_loss_pct": latest.packet_loss_pct,
+                "gateway_rtt_ms": latest.gateway_rtt_ms,
+                "dns_rtt_ms": latest.dns_rtt_ms,
+                "internet_reachable": latest.internet_reachable,
+                "throughput_rx_kbps": latest.throughput_rx_kbps,
+                "throughput_tx_kbps": latest.throughput_tx_kbps,
+            }
+            self._bus.publish(
+                event_type="telemetry.sample",
+                source_type=DataSourceType.REAL_AGENT,
+                channel=f"real:agent:{agent.id}",
+                payload=event_payload,
+            )
+            self._bus.publish(
+                event_type="telemetry.sample",
+                source_type=DataSourceType.REAL_AGENT,
+                channel="real:overview",
+                payload=event_payload,
+            )
+
+        return AgentTelemetryBatchResponse(
+            batch_id=request.batch_id,
+            source_type="REAL_AGENT",
+            session_id=monitoring_session.id,
+            accepted_count=accepted_count,
+            deduplicated_count=deduplicated_count,
+            anomalies_triggered=0,
         )

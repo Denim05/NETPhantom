@@ -6,21 +6,29 @@ import asyncio
 import logging
 import signal
 import sys
+import time
 from collections.abc import Awaitable, Callable
 from enum import StrEnum
 from typing import Any
 
 from netphantom_agent import __version__
+from netphantom_agent.buffer import OfflineRingBuffer
 from netphantom_agent.config import AgentConfig
 from netphantom_agent.errors import AgentEnvironmentError, AgentLifecycleError
 from netphantom_agent.logging import configure_agent_logging
 from netphantom_agent.metrics import SystemMetricsCollector, SystemMetricsSnapshot
+from netphantom_agent.payload import (
+    build_heartbeat_payload,
+    map_diagnostic_snapshot_to_record,
+    map_system_snapshot_to_record,
+)
 from netphantom_agent.platform import (
     HostEnvironmentInfo,
     PlatformNetworkAdapter,
     create_platform_adapter,
 )
 from netphantom_agent.probes import NetworkDiagnosticProbeCollector, NetworkDiagnosticSnapshot
+from netphantom_agent.transport import AgentHttpsTransport, compute_backoff_seconds
 
 ShutdownHook = Callable[[], Awaitable[None] | None]
 SnapshotCallback = Callable[[SystemMetricsSnapshot], Awaitable[None] | None]
@@ -60,6 +68,8 @@ class AgentLifecycleManager:
         on_snapshot: SnapshotCallback | None = None,
         probe_collector: NetworkDiagnosticProbeCollector | None = None,
         on_diagnostic_snapshot: DiagnosticCallback | None = None,
+        buffer: OfflineRingBuffer | None = None,
+        transport: AgentHttpsTransport | None = None,
     ) -> None:
         self._config = config
         self._adapter = adapter
@@ -68,12 +78,15 @@ class AgentLifecycleManager:
         self._on_snapshot = on_snapshot
         self._probe_collector = probe_collector
         self._on_diagnostic_snapshot = on_diagnostic_snapshot
+        self._buffer = buffer
+        self._transport = transport
         self._state: AgentState = AgentState.CREATED
         self._environment: HostEnvironmentInfo | None = None
         self._shutdown_event: asyncio.Event | None = None
         self._shutdown_hooks: list[ShutdownHook] = []
         self._samples_collected: int = 0
         self._probe_cycles_collected: int = 0
+        self._started_monotonic: float = time.monotonic()
 
     @property
     def samples_collected(self) -> int:
@@ -255,6 +268,13 @@ class AgentLifecycleManager:
                     "warning_count": len(snapshot.warnings),
                 },
             )
+            if self._buffer is not None:
+                record = map_system_snapshot_to_record(snapshot)
+                await asyncio.to_thread(
+                    self._buffer.enqueue,
+                    record,
+                    dedupe_key=f"sys:{snapshot.collected_at_utc.isoformat()}",
+                )
             if self._on_snapshot is not None:
                 cb_result = self._on_snapshot(snapshot)
                 if cb_result is not None:
@@ -303,10 +323,114 @@ class AgentLifecycleManager:
                     "latency_probe_count": len(diag.latency_probes),
                 },
             )
+            if self._buffer is not None:
+                diag_record = map_diagnostic_snapshot_to_record(diag)
+                await asyncio.to_thread(
+                    self._buffer.enqueue,
+                    diag_record,
+                    dedupe_key=f"probe:{diag.collected_at_utc.isoformat()}",
+                )
             if self._on_diagnostic_snapshot is not None:
                 cb_result = self._on_diagnostic_snapshot(diag)
                 if cb_result is not None:
                     await cb_result
+
+    async def _run_heartbeat_loop(
+        self,
+        event: asyncio.Event,
+        *,
+        max_runtime_seconds: float | None,
+    ) -> None:
+        assert self._transport is not None
+        loop = asyncio.get_running_loop()
+        deadline = (
+            loop.time() + max_runtime_seconds if max_runtime_seconds is not None else None
+        )
+
+        while not event.is_set() and not self._transport.auth_halted:
+            pending = (
+                await asyncio.to_thread(self._buffer.pending_count)
+                if self._buffer is not None
+                else 0
+            )
+            dropped = (
+                await asyncio.to_thread(self._buffer.dropped_count)
+                if self._buffer is not None
+                else 0
+            )
+            payload = build_heartbeat_payload(
+                env_info=self._environment,
+                packet_inspection_opted_in=self._config.enable_packet_inspection,
+                uptime_seconds=round(time.monotonic() - self._started_monotonic, 2),
+                buffer_pending_count=pending,
+                dropped_buffer_count=dropped,
+            )
+            outcome = await self._transport.send_heartbeat(payload)
+            if outcome.kind == "AUTH_REJECTED":
+                self.request_shutdown("agent_credentials_rejected")
+                break
+
+            wait_seconds = float(self._config.heartbeat_interval_seconds)
+            if outcome.retry_after_seconds is not None:
+                wait_seconds = max(wait_seconds, outcome.retry_after_seconds)
+            if deadline is not None:
+                remaining = deadline - loop.time()
+                if remaining <= 0.0:
+                    break
+                wait_seconds = min(wait_seconds, remaining)
+
+            try:
+                await asyncio.wait_for(event.wait(), timeout=wait_seconds)
+                break
+            except TimeoutError:
+                pass
+
+    async def _run_flush_loop(
+        self,
+        event: asyncio.Event,
+        *,
+        max_runtime_seconds: float | None,
+    ) -> None:
+        assert self._transport is not None
+        assert self._buffer is not None
+        loop = asyncio.get_running_loop()
+        deadline = (
+            loop.time() + max_runtime_seconds if max_runtime_seconds is not None else None
+        )
+        failure_attempt = 0
+
+        while not event.is_set() and not self._transport.auth_halted:
+            outcomes = await self._transport.flush_all_available(self._buffer)
+            if any(o.kind == "AUTH_REJECTED" for o in outcomes):
+                self.request_shutdown("agent_credentials_rejected")
+                break
+
+            transient = next(
+                (o for o in outcomes if o.kind in {"TRANSIENT_ERROR", "TLS_ERROR"}),
+                None,
+            )
+            if transient is not None:
+                failure_attempt += 1
+                wait_seconds = (
+                    transient.retry_after_seconds
+                    if transient.retry_after_seconds is not None
+                    else compute_backoff_seconds(failure_attempt)
+                )
+            else:
+                failure_attempt = 0
+                wait_seconds = float(self._config.interval_seconds)
+
+            if deadline is not None:
+                remaining = deadline - loop.time()
+                if remaining <= 0.0:
+                    break
+                wait_seconds = min(wait_seconds, remaining)
+
+            try:
+                await asyncio.wait_for(event.wait(), timeout=wait_seconds)
+                break
+            except TimeoutError:
+                pass
 
     async def run(
         self,
@@ -353,6 +477,14 @@ class AgentLifecycleManager:
                 loops.append(
                     self._run_probes_loop(event, max_runtime_seconds=max_runtime_seconds)
                 )
+            if self._transport is not None:
+                loops.append(
+                    self._run_heartbeat_loop(event, max_runtime_seconds=max_runtime_seconds)
+                )
+                if self._buffer is not None:
+                    loops.append(
+                        self._run_flush_loop(event, max_runtime_seconds=max_runtime_seconds)
+                    )
 
             if loops:
                 await asyncio.gather(*loops)
@@ -377,6 +509,28 @@ class AgentLifecycleManager:
         if self._state == AgentState.STOPPED:
             return
         self._transition(AgentState.STOPPING)
+        if self._transport is not None and self._buffer is not None:
+            if not self._transport.auth_halted:
+                try:
+                    await asyncio.wait_for(
+                        self._transport.flush_buffer_once(self._buffer),
+                        timeout=2.0,
+                    )
+                except Exception as exc:
+                    self.logger.warning(
+                        "Final shutdown telemetry flush skipped; batch remains safely buffered",
+                        extra={"error_type": type(exc).__name__},
+                    )
+        if self._transport is not None:
+            try:
+                await self._transport.close()
+            except Exception as exc:
+                self.logger.error("Error closing HTTPS transport", extra={"error": str(exc)})
+        if self._buffer is not None:
+            try:
+                await asyncio.to_thread(self._buffer.close)
+            except Exception as exc:
+                self.logger.error("Error closing offline ring buffer", extra={"error": str(exc)})
         for hook in reversed(self._shutdown_hooks):
             try:
                 result = hook()
