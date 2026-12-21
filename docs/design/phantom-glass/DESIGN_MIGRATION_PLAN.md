@@ -54,14 +54,19 @@ flowchart LR
   - Mobile `< 768px` **Node/Link List + `80vh` Bottom Sheet Fault Injector** (`10_PHANTOMSIM_DESIGN.md`).
   - `SpatialHudOverlay` (`glass-l1` floating transport & inspector shell).
 
-### Wave 4 — Optional 3D Spatial Visualization Viewport (Gated by `ADR-021`)
-- **Proposed Dependencies Installed (Only Upon Explicit Approval of `ADR-021` + Completed Wave 3 Data Flow)**:
+### Wave 4 — Phase 5 Spatial Gate: Realistic 3D Infrastructure Viewport (Architecture Approved via `ADR-021`/`ADR-022`; Deferred Until Phase 5)
+- **Visual Direction Reference**: Relay AI Agent Ops (`DRIBBBLE_VISUAL_RESEARCH.md` Section 1.1) — recognizable physical network hardware, realistic cabling, controlled lighting/depth, and NetPhantom provenance identity.
+- **Approved Spatial Surfaces (Data-Bound Only)**:
+  1. `PhantomSim`: Main interactive 3D topology experience synchronized with accessible 2D React Flow editor.
+  2. `Device Center`: Optional spatial device inspection.
+  3. `Overview`: Small, restrained network visualization rendered only when live topology data exists.
+- **Dependencies Deferred Until Phase 5 (DO NOT install in Phase 4)**:
   - `three` (`^0.172+`), `@types/three` (devDep)
   - `@react-three/fiber` (`^9.x` — React 19 native!)
   - `@react-three/drei` (`^10.x` R3F v9-compatible — granular named imports ONLY!)
 - **Deliverables**:
-  - Strictly `React.lazy(() => import('./spatial3d/SpatialTopologyCanvas'))` mounted ONLY when desktop/tablet user toggles `3D Spatial`.
-  - All 6 low-poly procedural/instanced hardware models (`Router`, `Switch`, `Server`, `Wireless AP`, `Workstation`, `IoT Endpoint`) with live LED health, utilization rings, directional instanced packet traffic, `OrbitControls` + presets, raycast selection synced to Zustand, and automatic WebGL context-loss fallback to 2D React Flow.
+  - Strictly `React.lazy(() => import('./spatial3d/SpatialTopologyCanvas'))` mounted ONLY when desktop/tablet user toggles `3D Spatial` (or opens optional spatial inspection).
+  - All 6 recognizable hardware models (`Router`, `Switch`, `Server Rack`, `Wireless AP`, `Workstation`, `IoT Device`) + realistic curved cables with live LED health, utilization rings, directional instanced traffic flow, `OrbitControls` + presets, raycast selection synced to Zustand, and automatic WebGL context-loss fallback to 2D React Flow.
 
 ---
 

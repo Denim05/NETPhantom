@@ -14,8 +14,13 @@
 
 ## 1. Visual Reference Domains Studied
 
-### 1.1 Cybersecurity Control Centers & Threat Dashboards
-- **Observed Reference Patterns** (e.g., *Cybersecurity Dashboard with Geospatial Data Visualization* by George Railean; *Splunk – Cyber Security Dashboard* concept by RonDesignLab; Dribbble `cybersecurity-dashboard` corpus):
+### 1.1 Cybersecurity Control Centers, AI Agent Ops & Threat Dashboards
+- **Primary Stakeholder Visual Benchmark (Approved `2026-12-22` — Future Visual Direction)**:
+  - **Relay — AI Agent Ops Website / SaaS Presentation** (`https://dribbble.com/shots/27994098-AI-Agent-Ops-Website-SaaS-Landing-Page`):
+    - **Design Principles Adopted for Inspiration (Never Copied)**: Strong visual hierarchy, premium dark SaaS polish, sophisticated product visualizations, controlled architectural lighting and depth, realistic 3D infrastructure presentation, high-craft operational dashboard previews, smooth purposeful interactions, and disciplined typography/spacing.
+    - **Strict Originality & Identity Boundary**: NetPhantom copies **zero** Relay branding, layouts, or proprietary artwork. NetPhantom retains its own **Spectral Node** emblem, **Phantom Glass** 3-tier optical materials, **Emerald** (`REAL AGENT`), **Violet** (`SIMULATED`), and **Amber** (`DEMO SANDBOX`) provenance identity.
+    - **Implementation Gate**: Recorded as a future Phase 5 visual/spatial requirement — does NOT authorize UI redesign or 3D installation during Phase 4.
+- **Additional Observed Reference Patterns** (e.g., *Cybersecurity Dashboard with Geospatial Data Visualization* by George Railean; *Splunk – Cyber Security Dashboard* concept by RonDesignLab; Dribbble `cybersecurity-dashboard` corpus):
   - **What Works Well**:
     - Deep obsidian canvas backgrounds (`#050811`–`#090E1B`) paired with sharp single-pixel structural borders (`rgba(148,163,184,0.14–0.22)`) create high visual focus.
     - Floating translucent HUD summary cards (`12–18px` blur) positioned cleanly around the perimeter of a primary canvas keep spatial context visible without hiding data behind opaque walls.

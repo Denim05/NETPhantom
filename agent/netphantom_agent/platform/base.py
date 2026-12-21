@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -30,8 +32,51 @@ class PacketCaptureCapability:
     reason: str
 
 
+@dataclass(frozen=True)
+class HostEnvironmentInfo:
+    """Read-only host compatibility & capability snapshot gathered during Milestone 4.1 startup."""
+
+    os_name: str
+    os_version: str
+    architecture: str
+    python_version: str
+    hostname: str
+    is_admin: bool
+    data_dir: str
+    data_dir_writable: bool
+    psutil_available: bool
+    dnspython_available: bool
+    ping_executable: str | None
+    packet_capture: PacketCaptureCapability
+    warnings: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize environment snapshot into JSON-safe dictionary (contains zero secrets)."""
+        data = asdict(self)
+        data["warnings"] = list(self.warnings)
+        return data
+
+
 class PlatformNetworkAdapter(ABC):
     """Read-only OS network interface implemented per host OS (Windows first, Linux/macOS later)."""
+
+    @property
+    @abstractmethod
+    def platform_name(self) -> str:
+        """Canonical OS family identifier (e.g. 'windows')."""
+
+    @abstractmethod
+    def resolve_default_data_dir(self) -> Path:
+        """Return default local user-writable directory for offline ring buffer & state."""
+
+    @abstractmethod
+    def detect_environment(
+        self,
+        *,
+        data_dir: Path | None = None,
+        packet_opted_in: bool = False,
+    ) -> HostEnvironmentInfo:
+        """Inspect host OS, runtime privileges, tooling availability, and data directory health."""
 
     @abstractmethod
     async def get_default_gateway(self) -> str | None:

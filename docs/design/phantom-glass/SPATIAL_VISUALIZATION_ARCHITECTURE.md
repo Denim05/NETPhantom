@@ -3,8 +3,8 @@
 | Field | Value |
 | :--- | :--- |
 | **Document ID** | `NP-PG-04` |
-| **Status** | Architecture & Design Review Proposal (**NO 3D / REACT FLOW PACKAGES INSTALLED YET**) |
-| **Target Modules** | PhantomSim (`/sim`), PhantomAI Blast Radius (`/ai`), Device/Local Topology Preview |
+| **Status** | Architecture Approved for Phase 5 (`2026-12-22`, `ADR-021`/`ADR-022` — **NO 3D / REACT FLOW PACKAGES INSTALLED IN PHASE 4**) |
+| **Target Modules (Phase 5+)** | 1. **PhantomSim (`/sim`)** — Main interactive 3D topology experience; 2. **Device Center (`/devices`)** — Optional spatial device inspection; 3. **Overview (`/`)** — Small, restrained network visualization when actual topology data is available |
 | **Date** | `2026-12-22` |
 | **Traceability** | `SIM-001`–`SIM-012`, `ADR-011`, `ADR-012`, `10_PHANTOMSIM_DESIGN.md`, `15_RESPONSIVE_DESIGN.md`, `16_ACCESSIBILITY_GUIDELINES.md` |
 
@@ -130,9 +130,17 @@ React Flow stores persisted `(pos_x, pos_y)` coordinates in PostgreSQL `simulati
 
 ---
 
-## 4. Reusable Procedural 3D Hardware Model Library (All 6 Required Models)
+## 4. Realistic 3D Network Infrastructure Hardware Models (Phase 5+ Requirement)
 
-All 6 models share a unified **Matte Dark Anodized Chassis + Precision Emissive Status LED Bar** aesthetic (resembling Ubiquiti/Cisco/Rackmount engineering hardware rather than glowing cartoon cubes) and fit within a `~1.0 × 1.0 × 1.0` normalized bounding box for consistent raycast hitboxes:
+Per stakeholder approval (`2026-12-22`, Relay-inspired visual direction), all 6 hardware models MUST look like **recognizable, physically credible network infrastructure** — **not** abstract decorative geometric cubes or spheres — while remaining performance-budgeted via instanced meshes (`<= 25` total draw calls at 50 nodes / 100 links):
+
+### 4.1 Approved Spatial Surfaces (Phase 5+ Only — Strictly Data-Bound)
+1. **PhantomSim (`/sim`)**: Main interactive 3D network topology workspace (paired with accessible 2D React Flow editor via one shared `TopologyGraphDTO`).
+2. **Device Center (`/devices`)**: Optional spatial hardware inspection inside the Device Detail view for recognizable device-class visualization.
+3. **Overview (`/`)**: Small, restrained network visualization shown **only** when actual real or simulated topology data is available (honest empty state otherwise — zero decorative filler).
+
+### 4.2 Six Recognizable Hardware Models & Realistic Cabling
+All 6 models share a unified **Matte Dark Anodized Chassis + Precision Emissive Status LED Bar + Realistic Curved Network Cables/Connections** aesthetic and fit within a `~1.0 × 1.0 × 1.0` normalized bounding box for consistent raycast hitboxes:
 
 | Hardware Model | `config.hardware_profile` | Fallback DB `DeviceType` | Procedural Silhouette Geometry | Triangle Budget | Live Telemetry Visual Binding |
 | :--- | :--- | :--- | :--- | :---: | :--- |

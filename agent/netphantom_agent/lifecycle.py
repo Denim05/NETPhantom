@@ -1,0 +1,246 @@
+"""Deterministic agent lifecycle state machine and Windows-safe graceful shutdown."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import signal
+import sys
+from collections.abc import Awaitable, Callable
+from enum import StrEnum
+from typing import Any
+
+from netphantom_agent import __version__
+from netphantom_agent.config import AgentConfig
+from netphantom_agent.errors import AgentEnvironmentError, AgentLifecycleError
+from netphantom_agent.logging import configure_agent_logging
+from netphantom_agent.platform import (
+    HostEnvironmentInfo,
+    PlatformNetworkAdapter,
+    create_platform_adapter,
+)
+
+ShutdownHook = Callable[[], Awaitable[None] | None]
+
+
+class AgentState(StrEnum):
+    """Explicit finite states for the NetPhantom local monitoring agent lifecycle."""
+
+    CREATED = "CREATED"
+    INITIALIZING = "INITIALIZING"
+    VALIDATING = "VALIDATING"
+    READY = "READY"
+    RUNNING = "RUNNING"
+    STOPPING = "STOPPING"
+    STOPPED = "STOPPED"
+    FAILED = "FAILED"
+
+
+class AgentLifecycleManager:
+    """Manages startup validation, OS-safe signal handling, idle core loop, and clean shutdown.
+
+    Milestone 4.1 scope:
+    - Validates Python >= 3.12, host capabilities, and writable local data directory.
+    - Runs an outbound-only, zero-inbound-listener core loop awaiting shutdown cleanly.
+    - Does NOT collect live system metrics (Milestone 4.2), execute network probes (Milestone 4.3),
+      or transmit live telemetry batches (Milestone 4.4).
+    """
+
+    def __init__(
+        self,
+        config: AgentConfig,
+        *,
+        adapter: PlatformNetworkAdapter | None = None,
+        logger: logging.Logger | None = None,
+    ) -> None:
+        self._config = config
+        self._adapter = adapter
+        self._logger = logger
+        self._state: AgentState = AgentState.CREATED
+        self._environment: HostEnvironmentInfo | None = None
+        self._shutdown_event: asyncio.Event | None = None
+        self._shutdown_hooks: list[ShutdownHook] = []
+
+    @property
+    def state(self) -> AgentState:
+        return self._state
+
+    @property
+    def config(self) -> AgentConfig:
+        return self._config
+
+    @property
+    def environment(self) -> HostEnvironmentInfo | None:
+        return self._environment
+
+    @property
+    def logger(self) -> logging.Logger:
+        if self._logger is None:
+            self._logger = configure_agent_logging(
+                level=self._config.log_level,
+                log_format=self._config.log_format,
+                secrets=(self._config.agent_token.get_secret_value(),),
+            )
+        return self._logger
+
+    def register_shutdown_hook(self, hook: ShutdownHook) -> None:
+        """Register a cleanup callback invoked in LIFO order during graceful shutdown."""
+        self._shutdown_hooks.append(hook)
+
+    def _transition(self, target: AgentState) -> None:
+        previous = self._state
+        self._state = target
+        self.logger.debug(
+            "Agent lifecycle transition",
+            extra={"previous_state": previous.value, "state": target.value},
+        )
+
+    def initialize(self) -> HostEnvironmentInfo:
+        """Validate host runtime, platform compatibility, and writable local data directory."""
+        if self._state not in {AgentState.CREATED, AgentState.STOPPED}:
+            raise AgentLifecycleError(f"Cannot initialize agent from state '{self._state.value}'.")
+
+        self._transition(AgentState.INITIALIZING)
+        try:
+            min_version = (3, 12)
+            if sys.version_info < min_version:
+                raise AgentEnvironmentError(
+                    f"Python 3.12+ is required (detected {sys.version.split()[0]})."
+                )
+
+            if self._adapter is None:
+                self._adapter = create_platform_adapter()
+
+            self._transition(AgentState.VALIDATING)
+            env_info = self._adapter.detect_environment(
+                data_dir=self._config.data_dir,
+                packet_opted_in=self._config.enable_packet_inspection,
+            )
+            self._environment = env_info
+
+            if not env_info.data_dir_writable:
+                raise AgentEnvironmentError(
+                    f"Local agent data directory '{env_info.data_dir}' is not writable."
+                )
+
+            self._transition(AgentState.READY)
+            self.logger.info(
+                "NetPhantom Local Agent initialized",
+                extra={
+                    "version": __version__,
+                    "platform": self._adapter.platform_name,
+                    "config": self._config.safe_summary(),
+                    "environment": env_info.to_dict(),
+                },
+            )
+            for warning in env_info.warnings:
+                self.logger.warning("Host environment advisory", extra={"advisory": warning})
+
+            return env_info
+        except Exception:
+            self._transition(AgentState.FAILED)
+            raise
+
+    def request_shutdown(self, reason: str = "requested") -> None:
+        """Signal the running asyncio core loop to stop gracefully (thread-safe)."""
+        self.logger.info("Shutdown requested", extra={"reason": reason})
+        if self._shutdown_event is not None:
+            self._shutdown_event.set()
+
+    def _install_signal_handlers(
+        self, loop: asyncio.AbstractEventLoop, event: asyncio.Event
+    ) -> dict[int, Any]:
+        """Install Windows-compatible signal handlers (no POSIX loop.add_signal_handler)."""
+        previous: dict[int, Any] = {}
+        handled_signals: list[int] = [signal.SIGINT]
+        if hasattr(signal, "SIGTERM"):
+            handled_signals.append(signal.SIGTERM)
+        if hasattr(signal, "SIGBREAK"):
+            handled_signals.append(signal.SIGBREAK)
+
+        def _handle(signum: int, _frame: Any) -> None:
+            sig_name = signal.Signals(signum).name
+            loop.call_soon_threadsafe(self.request_shutdown, f"signal:{sig_name}")
+
+        for sig in handled_signals:
+            try:
+                previous[sig] = signal.getsignal(sig)
+                signal.signal(sig, _handle)
+            except (ValueError, OSError):
+                # Signal handlers can only be registered from the main interpreter thread
+                continue
+        return previous
+
+    def _restore_signal_handlers(self, previous: dict[int, Any]) -> None:
+        for sig, handler in previous.items():
+            try:
+                signal.signal(sig, handler)
+            except (ValueError, OSError):
+                continue
+
+    async def run(
+        self,
+        *,
+        shutdown_event: asyncio.Event | None = None,
+        max_runtime_seconds: float | None = None,
+        install_signals: bool = True,
+    ) -> None:
+        """Execute the Milestone 4.1 core lifecycle loop until signaled or timeout elapses."""
+        if self._state == AgentState.CREATED:
+            self.initialize()
+        if self._state != AgentState.READY:
+            raise AgentLifecycleError(
+                f"Agent must be READY before running (current: {self._state.value})."
+            )
+
+        loop = asyncio.get_running_loop()
+        event = shutdown_event or asyncio.Event()
+        self._shutdown_event = event
+        previous_handlers = (
+            self._install_signal_handlers(loop, event) if install_signals else {}
+        )
+
+        self._transition(AgentState.RUNNING)
+        self.logger.info(
+            "Agent core lifecycle running (Milestone 4.1 — zero probes or inbound listeners)",
+            extra={
+                "agent_id": self._config.agent_id,
+                "server_url": self._config.server_url,
+                "interval_seconds": self._config.interval_seconds,
+            },
+        )
+
+        try:
+            if max_runtime_seconds is not None:
+                try:
+                    await asyncio.wait_for(event.wait(), timeout=max_runtime_seconds)
+                except TimeoutError:
+                    self.logger.info(
+                        "Bounded runtime window elapsed; initiating graceful shutdown",
+                        extra={"max_runtime_seconds": max_runtime_seconds},
+                    )
+            else:
+                await event.wait()
+        except asyncio.CancelledError:
+            self.logger.info("Agent run task cancelled; initiating graceful shutdown")
+        finally:
+            self._restore_signal_handlers(previous_handlers)
+            await self.shutdown()
+
+    async def shutdown(self) -> None:
+        """Idempotently execute registered cleanup hooks and finalize STOPPED state."""
+        if self._state == AgentState.STOPPED:
+            return
+        self._transition(AgentState.STOPPING)
+        for hook in reversed(self._shutdown_hooks):
+            try:
+                result = hook()
+                if result is not None:
+                    await result
+            except Exception as exc:
+                self.logger.error(
+                    "Error during shutdown hook cleanup",
+                    extra={"error": str(exc)},
+                )
+        self._transition(AgentState.STOPPED)
+        self.logger.info("NetPhantom Local Agent stopped cleanly")
