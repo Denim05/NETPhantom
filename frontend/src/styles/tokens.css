@@ -146,6 +146,14 @@
   --duration-base: 180ms;
   --easing-standard: cubic-bezier(0.2, 0, 0, 1);
 
+  /* --- Orbit Spatial Intelligence Motion & Editorial Tokens --- */
+  --motion-fast: 120ms;
+  --motion-standard: 200ms;
+  --motion-spatial: 340ms;
+  --motion-hardware: 480ms;
+  --motion-data: 280ms;
+  --easing-spatial: cubic-bezier(0.22, 1, 0.36, 1);
+
   /* --- Phantom Glass Optical & Motion Tokens (UX-DEC-04 / ADR-020) --- */
   --bg-ambient-field:
     radial-gradient(58% 42% at 12% 0%, rgba(37, 99, 235, 0.08) 0%, transparent 70%),

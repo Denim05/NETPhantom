@@ -1,7 +1,17 @@
 import * as React from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, Info, KeyRound, Settings2, ShieldOff, Trash2 } from "lucide-react";
+import {
+  Activity,
+  Ban,
+  Info,
+  KeyRound,
+  PauseCircle,
+  Settings2,
+  ShieldOff,
+  Terminal,
+  Trash2,
+} from "lucide-react";
 import { api, ApiError } from "@/lib/api-client";
 import { formatRelativeTime } from "@/lib/format";
 import type { AgentSummaryResponse, TelemetrySeriesPoint, TimeWindow } from "@/lib/types";
@@ -24,7 +34,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import {
   EmptyState,
   ErrorPanel,
-  MilestoneReadinessBanner,
   PermissionGate,
   Skeleton,
 } from "@/components/ui/state-panels";
@@ -41,11 +50,16 @@ import {
   GlassInspector,
   HardwareCameraControls,
   HardwareStage,
+  SpatialDivider,
   SpatialPanel,
   SpatialToolbar,
   TechnicalAnnotation,
   TelemetryOverlay,
 } from "@/components/spatial/primitives";
+import {
+  RadialHealthGauge,
+  computeDeterministicReadiness,
+} from "@/components/spatial/orbit-telemetry";
 
 function readNum(obj: Record<string, unknown> | undefined, key: string): number | null {
   const val = obj?.[key];
@@ -183,6 +197,19 @@ export function LocalMonitorPage() {
   const classificationSummary = readStr(latestProbePoint?.probe_details, "classification_summary");
 
   const hwStatus: HardwareVisualState = activeAgent ? activeAgent.status : "NO_ACTIVE_AGENT";
+
+  const readiness = React.useMemo(
+    () =>
+      computeDeterministicReadiness({
+        agentOnline: activeAgent?.status === "ONLINE",
+        gatewayRttMs: latestProbePoint?.gateway_rtt_ms ?? null,
+        dnsRcode: latestProbePoint?.dns_rcode ?? null,
+        dnsRttMs: latestProbePoint?.dns_rtt_ms ?? null,
+        latencyAvgMs: latestProbePoint?.latency_avg_ms ?? null,
+        packetLossPct: latestProbePoint?.packet_loss_pct ?? null,
+      }),
+    [activeAgent?.status, latestProbePoint],
+  );
 
   const openConfigDrawer = (agent: AgentSummaryResponse) => {
     setCfgInterval(String(agent.probe_config.interval_seconds ?? 5));
@@ -343,12 +370,47 @@ export function LocalMonitorPage() {
 
       {/* Demo Sandbox Isolation Gate (DEC-003) */}
       {!canAccessReal ? (
-        <SpatialPanel provenance="real" className="p-5">
+        <SpatialPanel provenance="real" className="space-y-5 p-5">
           <PermissionGate
             title="No Local Agent Connected — Demo Sandbox Isolation"
             description="Real local agent enrollment, heartbeat controls, and live host metrics are strictly restricted to authenticated Operators (HTTP 403 enforced server-side). Simulated data is never displayed inside Local Monitor."
             onSwitchToOperator={() => void handleSwitchOperator()}
           />
+          <SpatialDivider />
+          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
+            <div className="rounded-xl border border-white/[0.09] bg-[#080d18]/92 p-4">
+              <div className="flex items-center gap-2 font-mono-tech text-[10.5px] uppercase tracking-wider text-[#94a3b8]">
+                <Ban className="h-3.5 w-3.5 text-[#f59e0b]" aria-hidden="true" />
+                Unavailable Telemetry
+              </div>
+              <ul className="mt-2.5 space-y-1.5 text-[12px] text-[#cbd5e1]">
+                <li>• Host CPU, memory & fixed-disk counters</li>
+                <li>• NIC RX/TX rates & interface errors</li>
+                <li>• Real Gateway RTT, DNS & ICMP probes</li>
+              </ul>
+            </div>
+            <div className="rounded-xl border border-white/[0.09] bg-[#080d18]/92 p-4">
+              <div className="flex items-center gap-2 font-mono-tech text-[10.5px] uppercase tracking-wider text-[#94a3b8]">
+                <PauseCircle className="h-3.5 w-3.5 text-[#60a5fa]" aria-hidden="true" />
+                Held Diagnostics
+              </div>
+              <ul className="mt-2.5 space-y-1.5 text-[12px] text-[#cbd5e1]">
+                <li>• Readiness score remains UNMEASURED</li>
+                <li>• 3-hop path classification paused</li>
+                <li>• Real latency series displays 0 samples</li>
+              </ul>
+            </div>
+            <div className="rounded-xl border border-white/[0.09] bg-[#080d18]/92 p-4">
+              <div className="flex items-center gap-2 font-mono-tech text-[10.5px] uppercase tracking-wider text-[#34d399]">
+                <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
+                Operator Access Required
+              </div>
+              <p className="mt-2.5 text-[12px] leading-relaxed text-[#cbd5e1]">
+                Sign in with an Operator account to enroll a Windows monitoring agent, configure
+                validated probe targets, and stream genuine host telemetry.
+              </p>
+            </div>
+          </div>
         </SpatialPanel>
       ) : agentsQuery.isLoading ? (
         <div aria-busy="true" className="space-y-4">
@@ -369,7 +431,7 @@ export function LocalMonitorPage() {
           onRetry={() => void agentsQuery.refetch()}
         />
       ) : agents.length === 0 ? (
-        <SpatialPanel provenance="real" className="space-y-4 p-5">
+        <SpatialPanel provenance="real" className="space-y-5 p-5">
           <EmptyState
             icon={Activity}
             title="No active local agent connected"
@@ -381,11 +443,44 @@ export function LocalMonitorPage() {
               </Button>
             }
           />
-          <MilestoneReadinessBanner
-            phaseLabel="Windows Agent Ready"
-            title="Enroll & Connect Your Local Windows Monitoring Agent"
-            description="Generate a one-time SHA-256 hashed Bearer credential, launch the standalone Python agent on your Windows host, and stream genuine psutil system metrics and read-only DNS/gateway/ICMP probes over HTTPS."
-          />
+          <SpatialDivider />
+          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-3">
+            <div className="rounded-xl border border-white/[0.09] bg-[#080d18]/92 p-4">
+              <div className="flex items-center gap-2 font-mono-tech text-[10.5px] uppercase tracking-wider text-[#94a3b8]">
+                <Ban className="h-3.5 w-3.5 text-[#f59e0b]" aria-hidden="true" />
+                Telemetry Unavailable
+              </div>
+              <ul className="mt-2.5 space-y-1.5 text-[12px] text-[#cbd5e1]">
+                <li>• psutil CPU, physical RAM & fixed-disk stats</li>
+                <li>• Monotonic NIC RX/TX throughput & errors</li>
+                <li>• Gateway RTT, dnspython RCODE & ICMP loss</li>
+              </ul>
+            </div>
+
+            <div className="rounded-xl border border-white/[0.09] bg-[#080d18]/92 p-4">
+              <div className="flex items-center gap-2 font-mono-tech text-[10.5px] uppercase tracking-wider text-[#94a3b8]">
+                <PauseCircle className="h-3.5 w-3.5 text-[#60a5fa]" aria-hidden="true" />
+                Diagnostics Held Until Online
+              </div>
+              <ul className="mt-2.5 space-y-1.5 text-[12px] text-[#cbd5e1]">
+                <li>• Network Readiness stays UNMEASURED (null)</li>
+                <li>• HOP-01 → HOP-03 deterministic path triage</li>
+                <li>• PostgreSQL telemetry chart shows 0 samples</li>
+              </ul>
+            </div>
+
+            <div className="rounded-xl border border-white/[0.09] bg-[#080d18]/92 p-4">
+              <div className="flex items-center gap-2 font-mono-tech text-[10.5px] uppercase tracking-wider text-[#34d399]">
+                <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
+                3-Step Windows Agent Enrollment
+              </div>
+              <ol className="mt-2.5 space-y-1.5 text-[12px] text-[#cbd5e1]">
+                <li>1. Click Enroll Windows Agent for a one-time Bearer token.</li>
+                <li>2. Set backend HTTPS URL & token on your Windows host.</li>
+                <li>3. Run the read-only Python agent to verify heartbeat.</li>
+              </ol>
+            </div>
+          </div>
         </SpatialPanel>
       ) : (
         <div className="space-y-5">
@@ -514,13 +609,23 @@ export function LocalMonitorPage() {
               )}
             </SpatialPanel>
 
-            {/* Right Glass Inspector: Dedicated Host Resources (2x2 Opaque Numeric Wells) */}
+            {/* Right Glass Inspector: Honest Orbit Readiness + Dedicated Host Resources */}
             <GlassInspector
-              title="Host Resource Telemetry"
+              title="Host Readiness & Resources"
               subtitle="Genuine psutil & probe counters · null preserved"
               badge={<ProvenanceBadge source="REAL_AGENT" size="sm" />}
               className="xl:col-span-4"
             >
+              <div className="mb-4 flex flex-col items-center rounded-xl border border-white/[0.08] bg-[#080d18]/85 px-3 py-3.5">
+                <RadialHealthGauge
+                  score={readiness.score}
+                  band={readiness.band}
+                  label="Readiness"
+                  sublabel={readiness.summary}
+                  size={140}
+                />
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <TelemetryOverlay
                   label="Host CPU"
