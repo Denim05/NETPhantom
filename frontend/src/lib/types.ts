@@ -85,6 +85,41 @@ export interface OverviewTelemetryResponse {
   simulated: SimulatedOverviewBlock;
 }
 
+export interface TelemetrySeriesPoint {
+  id: number;
+  source_type: DataSourceType;
+  session_id: string;
+  device_id: string;
+  recorded_at: string;
+  latency_avg_ms: number | null;
+  latency_p95_ms: number | null;
+  jitter_ms: number | null;
+  packet_loss_pct: number | null;
+  gateway_rtt_ms: number | null;
+  gateway_loss_pct: number | null;
+  dns_rtt_ms: number | null;
+  dns_rcode: string | null;
+  dns_resolver: string | null;
+  internet_reachable: boolean | null;
+  throughput_rx_kbps: number | null;
+  throughput_tx_kbps: number | null;
+  interface_errors: number | null;
+  link_utilization_pct: number | null;
+  connection_failures: number;
+  probe_details: Record<string, unknown>;
+}
+
+export interface TelemetrySeriesResponse {
+  source_type: DataSourceType;
+  window: TimeWindow;
+  device_id: string | null;
+  agent_id: string | null;
+  limit: number;
+  total: number;
+  generated_at: string;
+  items: TelemetrySeriesPoint[];
+}
+
 export interface ProbeConfig {
   interval_seconds: number;
   ping_targets: string[];

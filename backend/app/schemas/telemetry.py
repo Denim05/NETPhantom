@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
+from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+TelemetryWindow = Literal["15m", "1h", "6h", "24h", "7d"]
 
 
 class RealOverviewBlock(BaseModel):
@@ -40,3 +43,42 @@ class OverviewTelemetryResponse(BaseModel):
     generated_at: datetime
     real: RealOverviewBlock
     simulated: SimulatedOverviewBlock
+
+
+class TelemetrySeriesPoint(BaseModel):
+    """Single genuine PostgreSQL network_metrics record — None stays null, never fake zeros."""
+
+    id: int
+    source_type: Literal["REAL_AGENT", "SIMULATED_ENGINE"]
+    session_id: UUID
+    device_id: UUID
+    recorded_at: datetime
+    latency_avg_ms: float | None = None
+    latency_p95_ms: float | None = None
+    jitter_ms: float | None = None
+    packet_loss_pct: float | None = None
+    gateway_rtt_ms: float | None = None
+    gateway_loss_pct: float | None = None
+    dns_rtt_ms: float | None = None
+    dns_rcode: str | None = None
+    dns_resolver: str | None = None
+    internet_reachable: bool | None = None
+    throughput_rx_kbps: float | None = None
+    throughput_tx_kbps: float | None = None
+    interface_errors: int | None = None
+    link_utilization_pct: float | None = None
+    connection_failures: int = 0
+    probe_details: dict[str, Any] = Field(default_factory=dict)
+
+
+class TelemetrySeriesResponse(BaseModel):
+    """Provenance-isolated time-series response ordered ascending by recorded_at."""
+
+    source_type: Literal["REAL_AGENT", "SIMULATED_ENGINE"]
+    window: TelemetryWindow
+    device_id: UUID | None = None
+    agent_id: UUID | None = None
+    limit: int
+    total: int
+    generated_at: datetime
+    items: list[TelemetrySeriesPoint] = Field(default_factory=list)

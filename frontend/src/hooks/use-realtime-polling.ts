@@ -20,6 +20,7 @@ export function useRealtimePolling(session: AuthSessionResponse | null | undefin
   const cursorRef = useRef(0);
   const errorCountRef = useRef(0);
   const timerRef = useRef<number | null>(null);
+  const seenEventIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!session) {
@@ -74,18 +75,27 @@ export function useRealtimePolling(session: AuthSessionResponse | null | undefin
         });
 
         if (res.events.length > 0) {
-          void qc.invalidateQueries({ queryKey: ["telemetry", "overview"] });
-          void qc.invalidateQueries({ queryKey: ["agents"] });
-          void qc.invalidateQueries({ queryKey: ["devices"] });
+          const freshEvents = res.events.filter((ev) => !seenEventIdsRef.current.has(ev.event_id));
+          if (freshEvents.length > 0) {
+            void qc.invalidateQueries({ queryKey: ["telemetry", "overview"] });
+            void qc.invalidateQueries({ queryKey: ["telemetry", "series"] });
+            void qc.invalidateQueries({ queryKey: ["agents"] });
+            void qc.invalidateQueries({ queryKey: ["devices"] });
 
-          for (const ev of res.events) {
-            addNotification({
-              id: ev.event_id,
-              source: ev.source_type,
-              title: ev.event_type.replace(/\./g, " ").toUpperCase(),
-              detail: `Channel ${ev.channel} · Event #${ev.cursor}`,
-              timestamp: ev.emitted_at,
-            });
+            for (const ev of freshEvents) {
+              seenEventIdsRef.current.add(ev.event_id);
+              if (seenEventIdsRef.current.size > 200) {
+                const oldest = seenEventIdsRef.current.values().next().value;
+                if (oldest) seenEventIdsRef.current.delete(oldest);
+              }
+              addNotification({
+                id: ev.event_id,
+                source: ev.source_type,
+                title: ev.event_type.replace(/\./g, " ").toUpperCase(),
+                detail: `Channel ${ev.channel} · Event #${ev.cursor}`,
+                timestamp: ev.emitted_at,
+              });
+            }
           }
         }
 

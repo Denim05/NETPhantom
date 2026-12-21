@@ -5,11 +5,13 @@ Never fabricates live measurements (FR-002, DEC-006).
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import AuthorizationError, NotFoundError
 from app.core.rbac import ActorPrincipal
 from app.models.agent import AgentRegistration
 from app.models.device import Device
@@ -25,7 +27,18 @@ from app.schemas.telemetry import (
     OverviewTelemetryResponse,
     RealOverviewBlock,
     SimulatedOverviewBlock,
+    TelemetrySeriesPoint,
+    TelemetrySeriesResponse,
+    TelemetryWindow,
 )
+
+_WINDOW_DELTAS: dict[TelemetryWindow, timedelta] = {
+    "15m": timedelta(minutes=15),
+    "1h": timedelta(hours=1),
+    "6h": timedelta(hours=6),
+    "24h": timedelta(hours=24),
+    "7d": timedelta(days=7),
+}
 
 
 class TelemetryService:
@@ -227,4 +240,149 @@ class TelemetryService:
             generated_at=datetime.now(UTC),
             real=real_block,
             simulated=sim_block,
+        )
+
+    async def get_series(
+        self,
+        *,
+        principal: ActorPrincipal,
+        source_type: DataSourceType,
+        window: TelemetryWindow = "1h",
+        device_id: UUID | None = None,
+        agent_id: UUID | None = None,
+        session_id: UUID | None = None,
+        limit: int = 120,
+    ) -> TelemetrySeriesResponse:
+        """Return strictly provenance-filtered, bounded, ascending time-series from PostgreSQL."""
+        now = datetime.now(UTC)
+        cutoff = now - _WINDOW_DELTAS[window]
+
+        if source_type == DataSourceType.REAL_AGENT:
+            if principal.is_demo:
+                raise AuthorizationError(
+                    "Real local agent telemetry is locked in Demo Sandbox Mode."
+                )
+
+            resolved_device_id = device_id
+            if agent_id is not None:
+                reg = (
+                    await self._session.execute(
+                        select(AgentRegistration).where(AgentRegistration.id == agent_id)
+                    )
+                ).scalar_one_or_none()
+                if reg is None:
+                    raise NotFoundError("Local agent registration not found.")
+                if not principal.is_admin and reg.owner_user_id != principal.user_id:
+                    raise AuthorizationError("You do not have permission to view this agent.")
+                dev = (
+                    await self._session.execute(
+                        select(Device).where(
+                            Device.agent_registration_id == agent_id,
+                            Device.source_type == DataSourceType.REAL_AGENT,
+                        )
+                    )
+                ).scalar_one_or_none()
+                if dev is None:
+                    return TelemetrySeriesResponse(
+                        source_type="REAL_AGENT",
+                        window=window,
+                        device_id=None,
+                        agent_id=agent_id,
+                        limit=limit,
+                        total=0,
+                        generated_at=now,
+                        items=[],
+                    )
+                resolved_device_id = dev.id
+
+            if resolved_device_id is not None:
+                dev_row = (
+                    await self._session.execute(
+                        select(Device, AgentRegistration.owner_user_id)
+                        .outerjoin(
+                            AgentRegistration,
+                            AgentRegistration.id == Device.agent_registration_id,
+                        )
+                        .where(Device.id == resolved_device_id)
+                    )
+                ).one_or_none()
+                if dev_row is None or dev_row[0].source_type != DataSourceType.REAL_AGENT:
+                    raise NotFoundError("Real agent device not found.")
+                if not principal.is_admin and dev_row[1] != principal.user_id:
+                    raise AuthorizationError("You do not have permission to view this device.")
+
+            stmt = (
+                select(NetworkMetric)
+                .join(Device, Device.id == NetworkMetric.device_id)
+                .join(AgentRegistration, AgentRegistration.id == Device.agent_registration_id)
+                .where(
+                    NetworkMetric.source_type == DataSourceType.REAL_AGENT,
+                    NetworkMetric.recorded_at >= cutoff,
+                )
+            )
+            if not principal.is_admin and principal.user_id is not None:
+                stmt = stmt.where(AgentRegistration.owner_user_id == principal.user_id)
+            if resolved_device_id is not None:
+                stmt = stmt.where(NetworkMetric.device_id == resolved_device_id)
+            if session_id is not None:
+                stmt = stmt.where(NetworkMetric.session_id == session_id)
+
+            stmt = stmt.order_by(NetworkMetric.recorded_at.desc(), NetworkMetric.id.desc()).limit(
+                limit
+            )
+            rows = list((await self._session.execute(stmt)).scalars().all())
+            rows.reverse()  # Ascending timestamp order for time-series rendering
+        else:
+            stmt = select(NetworkMetric).where(
+                NetworkMetric.source_type == DataSourceType.SIMULATED_ENGINE,
+                NetworkMetric.recorded_at >= cutoff,
+            )
+            if device_id is not None:
+                stmt = stmt.where(NetworkMetric.device_id == device_id)
+            if session_id is not None:
+                stmt = stmt.where(NetworkMetric.session_id == session_id)
+
+            stmt = stmt.order_by(NetworkMetric.recorded_at.desc(), NetworkMetric.id.desc()).limit(
+                limit
+            )
+            rows = list((await self._session.execute(stmt)).scalars().all())
+            rows.reverse()
+            resolved_device_id = device_id
+
+        items = [
+            TelemetrySeriesPoint(
+                id=row.id,
+                source_type=row.source_type.value,
+                session_id=row.session_id,
+                device_id=row.device_id,
+                recorded_at=row.recorded_at,
+                latency_avg_ms=row.latency_avg_ms,
+                latency_p95_ms=row.latency_p95_ms,
+                jitter_ms=row.jitter_ms,
+                packet_loss_pct=row.packet_loss_pct,
+                gateway_rtt_ms=row.gateway_rtt_ms,
+                gateway_loss_pct=row.gateway_loss_pct,
+                dns_rtt_ms=row.dns_rtt_ms,
+                dns_rcode=row.dns_rcode,
+                dns_resolver=row.dns_resolver,
+                internet_reachable=row.internet_reachable,
+                throughput_rx_kbps=row.throughput_rx_kbps,
+                throughput_tx_kbps=row.throughput_tx_kbps,
+                interface_errors=row.interface_errors,
+                link_utilization_pct=row.link_utilization_pct,
+                connection_failures=row.connection_failures,
+                probe_details=row.probe_details or {},
+            )
+            for row in rows
+        ]
+
+        return TelemetrySeriesResponse(
+            source_type=source_type.value,
+            window=window,
+            device_id=resolved_device_id,
+            agent_id=agent_id,
+            limit=limit,
+            total=len(items),
+            generated_at=now,
+            items=items,
         )

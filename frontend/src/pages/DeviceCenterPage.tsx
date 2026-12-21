@@ -49,6 +49,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TelemetryChartFrame } from "@/components/ui/telemetry-chart-frame";
 import { EnrollAgentDialog } from "@/components/agents/AgentDialogs";
 
 function DeviceTypeIcon({ type }: { type: DeviceType }) {
@@ -100,6 +101,37 @@ export function DeviceCenterPage() {
     enabled: activeTab === "SIMULATED_ENGINE" || canAccessReal,
     staleTime: 10_000,
   });
+
+  const deviceSeriesQuery = useQuery({
+    queryKey: ["telemetry", "series", selectedDevice?.source_type ?? "", selectedDevice?.id ?? ""],
+    queryFn: ({ signal }) =>
+      api.getTelemetrySeries(
+        {
+          source_type: selectedDevice!.source_type,
+          device_id: selectedDevice!.id,
+          window: "1h",
+          limit: 60,
+        },
+        signal,
+      ),
+    enabled: Boolean(selectedDevice),
+    staleTime: 10_000,
+  });
+
+  const deviceChartData = React.useMemo(
+    () =>
+      (deviceSeriesQuery.data?.items ?? [])
+        .filter((p) => p.latency_avg_ms !== null || p.gateway_rtt_ms !== null)
+        .map((p) => ({
+          label: new Date(p.recorded_at).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+          primary: p.latency_avg_ms,
+          secondary: p.gateway_rtt_ms,
+        })),
+    [deviceSeriesQuery.data],
+  );
 
   const handleCopy = async (val: string) => {
     try {
@@ -438,11 +470,31 @@ export function DeviceCenterPage() {
                     </dl>
                   </TabsContent>
 
-                  <TabsContent value="telemetry">
-                    <EmptyState
-                      title="No telemetry samples stored for this device yet"
-                      description="Historical latency, jitter, and packet-loss series appear here once real agent heartbeats (Phase 4) or virtual simulation runs (Phase 5) record metrics."
-                    />
+                  <TabsContent value="telemetry" className="space-y-3">
+                    {deviceSeriesQuery.isError ? (
+                      <ErrorPanel
+                        title="Unable to load device telemetry"
+                        message={
+                          deviceSeriesQuery.error instanceof ApiError
+                            ? deviceSeriesQuery.error.message
+                            : "Unexpected telemetry query error."
+                        }
+                        onRetry={() => void deviceSeriesQuery.refetch()}
+                      />
+                    ) : (
+                      <TelemetryChartFrame
+                        title="Recent Device Latency & Gateway RTT"
+                        subtitle={`${selectedDevice.source_type} · last 1h · connectNulls=false`}
+                        unit="ms"
+                        source={selectedDevice.source_type}
+                        primaryLabel="Avg Latency"
+                        secondaryLabel="Gateway RTT"
+                        data={deviceChartData}
+                        loading={deviceSeriesQuery.isLoading}
+                        emptyTitle="No telemetry samples stored for this device yet"
+                        emptyDescription="Historical latency, jitter, and packet-loss series appear here once the local agent streams verified batches (or virtual simulations run in Phase 5)."
+                      />
+                    )}
                   </TabsContent>
 
                   <TabsContent value="incidents">

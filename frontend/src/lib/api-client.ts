@@ -17,6 +17,8 @@ import type {
   ProbeConfig,
   RealtimePollResponse,
   SystemSettingsResponse,
+  TelemetrySeriesResponse,
+  TimeWindow,
   UserPreferencesResponse,
   UserPreferencesUpdate,
 } from "./types";
@@ -43,12 +45,28 @@ export class ApiError extends Error {
   }
 }
 
-async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function apiRequest<T>(
+  path: string,
+  init: RequestInit = {},
+  timeoutMs = 15_000,
+): Promise<T> {
   const url = `${appConfig.apiBaseUrl}${path}`;
   const headers = new Headers(init.headers);
   if (init.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
+
+  const controller = new AbortController();
+  const externalSignal = init.signal;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
+  const timerId = window.setTimeout(() => controller.abort(), timeoutMs);
 
   let response: Response;
   try {
@@ -56,13 +74,20 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
       ...init,
       headers,
       credentials: "include",
+      signal: controller.signal,
     });
-  } catch {
+  } catch (err) {
+    const timedOut = err instanceof DOMException && err.name === "AbortError";
     throw new ApiError({
       status: 0,
-      code: "NETWORK_UNREACHABLE",
-      message: `Unable to reach NetPhantom API at ${appConfig.apiBaseUrl}. Verify the backend server is running.`,
+      code: timedOut ? "REQUEST_TIMEOUT" : "NETWORK_UNREACHABLE",
+      message: timedOut
+        ? `Request to NetPhantom API timed out after ${Math.round(timeoutMs / 1000)}s.`
+        : `Unable to reach NetPhantom API at ${appConfig.apiBaseUrl}. Verify the backend server is running.`,
     });
+  } finally {
+    window.clearTimeout(timerId);
+    externalSignal?.removeEventListener("abort", onExternalAbort);
   }
 
   if (!response.ok) {
@@ -106,6 +131,28 @@ export const api = {
   getMe: () => apiRequest<AuthSessionResponse>("/api/v1/auth/me"),
 
   getOverview: () => apiRequest<OverviewTelemetryResponse>("/api/v1/telemetry/overview"),
+
+  getTelemetrySeries: (
+    params: {
+      source_type: DataSourceType;
+      window?: TimeWindow;
+      device_id?: string;
+      agent_id?: string;
+      limit?: number;
+    },
+    signal?: AbortSignal,
+  ) => {
+    const qs = new URLSearchParams({
+      source_type: params.source_type,
+      window: params.window ?? "1h",
+      limit: String(params.limit ?? 120),
+    });
+    if (params.device_id) qs.set("device_id", params.device_id);
+    if (params.agent_id) qs.set("agent_id", params.agent_id);
+    return apiRequest<TelemetrySeriesResponse>(`/api/v1/telemetry/series?${qs.toString()}`, {
+      signal,
+    });
+  },
 
   listAgents: () => apiRequest<AgentListResponse>("/api/v1/agents"),
 
