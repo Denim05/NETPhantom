@@ -25,6 +25,9 @@ dist/
 build/
 *.egg-info/
 
+# Embarko local deployment state (per embarko.ai/docs/deploy.md)
+.embarko-base
+
 # Local Agent Runtime Buffers & State
 agent_buffer.db
 agent_buffer.db-*
@@ -33,6 +36,7 @@ local_agent_state/
 
 # Node / Frontend
 node_modules/
+coverage/
 frontend/dist/
 frontend/.vite/
 playwright-report/

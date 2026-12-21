@@ -1,0 +1,70 @@
+# NetPhantom — Local Development Docker Compose Stack
+# NOTE: Strictly for local/portable Docker development & QA.
+# Embarko cloud deployment DOES NOT use Dockerfiles or docker-compose.yml;
+# see docs/architecture/11_DEPLOYMENT_ARCHITECTURE.md.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: netphantom-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-netphantom}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-netphantom_local_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-netphantom}
+    ports:
+      - "5432:5432"
+    volumes:
+      - netphantom_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-netphantom} -d ${POSTGRES_DB:-netphantom}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: netphantom-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: development
+      PORT: 8000
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-netphantom}:${POSTGRES_PASSWORD:-netphantom_local_dev}@postgres:5432/${POSTGRES_DB:-netphantom}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-local_dev_only_replace_with_32_plus_random_bytes}
+      CORS_ORIGINS: http://localhost:5173
+      REALTIME_TRANSPORT_MODE: ${REALTIME_TRANSPORT_MODE:-websocket}
+      RUN_LOCAL_BACKGROUND_TASKS: "true"
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      CRON_SECRET: ${CRON_SECRET:-local_dev_cron_secret}
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: dev
+    container_name: netphantom-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      VITE_API_BASE_URL: http://localhost:8000
+      VITE_REALTIME_TRANSPORT: ${VITE_REALTIME_TRANSPORT:-websocket}
+    ports:
+      - "5173:5173"
+
+volumes:
+  netphantom_pgdata:

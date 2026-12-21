@@ -1,0 +1,18 @@
+[project]
+name = "netphantom-agent"
+version = "0.1.0"
+description = "Standalone read-only local network monitoring agent for NetPhantom"
+requires-python = ">=3.12"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "S"]
+ignore = ["S101"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+asyncio_mode = "auto"

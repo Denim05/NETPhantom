@@ -6,7 +6,7 @@
 | **Phase** | Phase 2 — UI/UX Design & Design System |
 | **Workflow Stage** | Step 7 — Professional Design Audit & Phase 2 Exit Gate |
 | **Version** | `1.0.0` |
-| **Status** | Draft — Pending Stakeholder Review |
+| **Status** | Approved Phase 2 Baseline (`2026-12-21`, Commit `1f0561d`) |
 | **Date** | `2026-12-21` |
 | **Traceability** | `01_DESIGN_PHILOSOPHY.md`–`16_ACCESSIBILITY_GUIDELINES.md`, `AC-001`, `AC-015`, `AC-022` |
 
@@ -63,13 +63,13 @@ These criteria gate Phase 2 sign-off and serve as the frontend implementation ve
 
 ---
 
-## 3. Outstanding Design Decisions for Human Confirmation (Minor / Non-Blocking)
+## 3. Approved UX Design Decisions (`UX-DEC-01` – `UX-DEC-03`)
 
-While all Phase 0/1 decisions (`DEC-001`–`DEC-008`, `ADR-001`–`ADR-018`) are cleanly respected with zero architectural conflicts, **three focused UX confirmation points** are surfaced before Phase 3 coding begins:
+Approved by stakeholder on `2026-12-21` alongside Phase 2 sign-off (`1f0561d`):
 
-1. **`UX-DEC-01` (Font Delivery Strategy)**: Bundle subsetted `Space Grotesk`, `Inter`, and `JetBrains Mono` locally via `@fontsource` (zero third-party font CDN requests, guaranteed Embarko CSP compatibility, offline resilience) vs. Google Fonts `<link>`. *Recommendation*: Self-host via `@fontsource` WOFF2 subsets in Phase 3 for predictable LCP and zero external tracking.
-2. **`UX-DEC-02` (Overview Default View for Demo Sandbox)**: When a judge enters Demo Sandbox, should Overview default to `Split View` (showing the honest locked Real zone beside Simulated) or default to `Simulated` with an explicit tab to inspect the Real zone's honesty notice? *Recommendation*: Default to `Split View` on desktop (`>= 1280px`) so both environments and zero-fabrication honesty are immediately visible, and default to `Simulated` tab on mobile (`< 768px`) to put interactive value immediately above the fold.
-3. **`UX-DEC-03` (Dark-Only Theme Scope in v1)**: Confirm that v1 ships **Dark-First / Dark-Only** UI (with dedicated high-contrast light `@media print` stylesheet for exported/printed PDF reports per `14_REPORTS_AND_SETTINGS_DESIGN.md`) rather than building a second Light Mode palette in v1. *Recommendation*: Confirm Dark-Only UI + crisp light Print stylesheet to preserve engineering focus and premium cybersecurity aesthetic.
+1. **`UX-DEC-01` — `APPROVED` (Font Delivery)**: Self-host `Space Grotesk`, `Inter`, and `JetBrains Mono` locally as WOFF2 font files via `@fontsource` (zero third-party font CDN dependency; guaranteed Embarko CSP compatibility).
+2. **`UX-DEC-02` — `APPROVED` (Demo Sandbox Overview Default)**: Default Demo Sandbox Overview to `Split View` on desktop (`>= 1280px`) and `Simulated` tab on mobile (`< 768px`).
+3. **`UX-DEC-03` — `APPROVED` (Dark-Only UI + Light Print Reports)**: Ship a dark-only application interface in v1 paired with a clean monochrome light `@media print` stylesheet for exported diagnostic reports.
 
 ---
 
@@ -85,4 +85,4 @@ While all Phase 0/1 decisions (`DEC-001`–`DEC-008`, `ADR-001`–`ADR-018`) are
 - [x] 5-tier epistemic visual separation established for PhantomAI (`Observed Facts`, `ML Findings`, `Rule-Based Conclusions`, `AI-Generated Explanations`, `Unverified Recommendations`).
 - [x] Professional design audit completed with concrete weaknesses documented and revised, and runtime browser accessibility audit explicitly deferred to Phases 3 & 8 (no premature pass claimed).
 - [x] Zero dependencies installed, zero application code created, zero contradictions against approved Phase 1 architecture.
-- [ ] **Pending Human Review & Approval** to close Phase 2 and authorize **Phase 3 — Application Foundation & Backend Integration**.
+  - [x] **Stakeholder Approved (`2026-12-21`)** — Phase 2 and `UX-DEC-01`–`UX-DEC-03` accepted; Phase 3 authorized.

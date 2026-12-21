@@ -1,0 +1,125 @@
+/* Self-hosted WOFF2 typography per UX-DEC-01 & DEC-008 */
+@import "@fontsource/space-grotesk/500.css";
+@import "@fontsource/space-grotesk/600.css";
+@import "@fontsource/space-grotesk/700.css";
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/500.css";
+@import "@fontsource/jetbrains-mono/600.css";
+
+@import "tailwindcss";
+
+/* NetPhantom Phase 2 Design Tokens (docs/design/03_DESIGN_TOKENS.md) */
+@theme {
+  --font-display: "Space Grotesk", system-ui, sans-serif;
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-app: #060911;
+  --color-sidebar: #0a0f1a;
+  --color-surface: #0e1525;
+  --color-elevated: #141d31;
+  --color-hover: #1b2740;
+  --color-inset: #090e1a;
+
+  --color-border-subtle: #1e2a42;
+  --color-border-default: #2a3a57;
+  --color-border-input: #566e96;
+  --color-border-focus: #60a5fa;
+
+  --color-text-primary: #f1f5f9;
+  --color-text-secondary: #a3b3c9;
+  --color-text-muted: #7c8fa9;
+  --color-text-disabled: #586982;
+
+  --color-accent-primary: #2563eb;
+  --color-accent-primary-hover: #1d4ed8;
+  --color-accent-blue-text: #60a5fa;
+  --color-accent-violet: #6d28d9;
+  --color-accent-violet-border: #8b5cf6;
+  --color-accent-violet-text: #a78bfa;
+
+  --color-status-success: #10b981;
+  --color-status-warning: #f59e0b;
+  --color-status-critical: #dc2626;
+  --color-status-info: #0284c7;
+}
+
+:root {
+  color-scheme: dark;
+  --bg-app: #060911;
+  --bg-sidebar: #0a0f1a;
+  --bg-surface: #0e1525;
+  --bg-elevated: #141d31;
+  --bg-hover: #1b2740;
+  --bg-inset: #090e1a;
+
+  --border-subtle: #1e2a42;
+  --border-default: #2a3a57;
+  --border-input: #566e96;
+  --border-focus: #60a5fa;
+
+  --text-primary: #f1f5f9;
+  --text-secondary: #a3b3c9;
+  --text-muted: #7c8fa9;
+  --text-disabled: #586982;
+  --text-on-accent: #ffffff;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+}
+
+html {
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  scroll-padding-top: 96px;
+  scroll-padding-bottom: 72px;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* UX-DEC-03: Clean high-contrast light print stylesheet for exported diagnostic reports */
+@media print {
+  :root {
+    color-scheme: light;
+  }
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

@@ -79,3 +79,9 @@ All Phase 0 decisions were formally locked on `2026-12-21` and are reflected dir
 - **Context**: Even with strong system prompts, generative models can occasionally return malformed JSON, exceed latency limits, or contradict structured root cause inputs (`RSK-005`, `SEC-009`).
 - **Decision**: Layer 4 (`gemini_client.py`) requests JSON conforming to `GeminiExplanationOutput`, validates strictly with Pydantic v2 (`extra="forbid"`), verifies all `cited_evidence_ids` exist inside Layer 3's `DiagnosticEvidenceBundle`, forbids Gemini from overriding `root_cause_category` or `confidence_score`, and immediately routes any timeout or validation error to `fallback.py` (`DETERMINISTIC_FALLBACK`).
 - **Trade-Off**: Guarantees 100% deterministic structural correctness and zero fabricated confidence scores at the cost of a small fallback validation step.
+
+### ADR-019 — Explicit Environment-Configured Realtime Transport (`http_polling` on Embarko; Optional WS Locally)
+- **Status**: `Approved (Phase 3 Mandatory Technical Clarification — 2026-12-21)`
+- **Context**: Embarko does not support WebSockets (`prerequisites.md`). Attempting WebSocket handshakes repeatedly on Embarko creates unnecessary console/proxy errors and risks misleading transport status UI.
+- **Decision**: Introduce an explicit configuration setting (`REALTIME_TRANSPORT_MODE`: `http_polling` | `websocket`) in backend settings and `frontend/src/config.ts`. Embarko production defaults strictly to `http_polling` (zero WS handshake attempts, honest `Live · HTTP Polling` status indicator). Local Docker development may opt into `websocket` (with automatic fallback to `http_polling`). Both transports consume the identical Pydantic v2 event envelope.
+- **Trade-Off**: Eliminates wasted WS upgrade retries and status ambiguity on Embarko while preserving full WebSocket capability locally.

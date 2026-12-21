@@ -11,14 +11,16 @@
 
 ---
 
-## 1. Dual-Transport Strategy (`DEC-002`)
+## 1. Dual-Transport Strategy (`DEC-002` + Phase 3 Mandatory Clarification)
 
-Official Embarko documentation confirms that persistent **WebSockets are NOT supported** on Embarko's proxy (`prerequisites.md`), whereas local Docker Compose and standard cloud deployments fully support native FastAPI WebSockets.
+Official Embarko documentation confirms that persistent **WebSockets are NOT supported** on Embarko's proxy (`prerequisites.md`). Per the Phase 3 mandatory technical correction (`ADR-019`):
 
-NetPhantom solves both cleanly through a **Unified Real-Time Event Contract** delivered over two interchangeable transports:
-
-1. **Primary Transport — FastAPI WebSockets (`/ws/v1/stream`)**: Sub-second bidirectional event streaming for local, Docker, and standard WebSocket-capable servers (`<= 2.0s` E2E display latency per `NFR-003`).
-2. **Automatic Fallback Transport — Cursor-Based HTTP Short-Polling (`GET /api/v1/realtime/poll`)**: Automatically engaged by the React client whenever WebSocket handshake fails twice (`<= 3.5s` E2E latency at `2s` active / `3s` idle poll interval per `NFR-003`, `NFR-012`), consuming the **exact same event envelope schemas** so zero UI feature code changes between modes.
+1. **Required Production/Embarko Transport — Cursor-Based HTTP Polling (`GET /api/v1/realtime/poll`)**:
+   - On Embarko deployments, `REALTIME_TRANSPORT_MODE=http_polling` is configured explicitly in both `backend` and `frontend/src/config.ts`.
+   - The frontend MUST **NOT** repeatedly attempt failing WebSocket upgrades on Embarko and MUST **NOT** display misleading `"WebSocket Connected"` indicators. Status displays honestly as `Live · HTTP Polling`.
+2. **Optional Local/Docker Development Transport — FastAPI WebSockets (`/ws/v1/stream`)**:
+   - Enabled only when explicitly configured (`REALTIME_TRANSPORT_MODE=websocket` or `auto` in local Docker / WebSocket-capable environments), still falling back automatically to HTTP polling after 2 failed attempts (`<= 3.5s` E2E latency per `NFR-003`, `NFR-012`).
+3. **Shared Canonical Event Contract**: Both transports emit the **exact same Pydantic v2 event envelope** (`Section 4`) so zero UI or service logic diverges between environments.
 
 ---
 

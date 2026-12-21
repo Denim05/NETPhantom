@@ -4,7 +4,7 @@
 | :--- | :--- |
 | **Document ID** | `NP-DOC-08` |
 | **Version** | `1.0.0` (Phase 0 Baseline) |
-| **Status** | Approved Phase 0 & Phase 1 Baselines — Phase 2 Active |
+| **Status** | Approved Phases 0–2 — Phase 3 Active (Milestone 3.1) |
 | **Date** | `2026-12-21` |
 
 ---
@@ -99,7 +99,7 @@ flowchart LR
   - [x] Real vs. Simulated vs. Demo Sandbox visual provenance rules codified (`docs/design/04_INFORMATION_ARCHITECTURE.md`)
   - [x] Desktop, tablet, and mobile specs authored for all 10 modules across 7 breakpoints (`docs/design/07`–`15`)
   - [x] Empty, loading, offline, stale, and AI-fallback UI states designed across all 10 modules
-  - [ ] Stakeholder approval to proceed to Phase 3
+  - [x] Stakeholder approval to proceed to Phase 3 (Approved `2026-12-21` with `UX-DEC-01`–`UX-DEC-03`; Phase 2 commit `1f0561d`)
 
 ---
 

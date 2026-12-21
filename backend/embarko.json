@@ -1,0 +1,12 @@
+{
+  "$schema": "https://embarko.ai/schema/embarko.json",
+  "lock": false,
+  "schedules": [
+    {
+      "cron": "*/10 * * * *",
+      "path": "/api/v1/internal/tasks/maintenance",
+      "timezone": "UTC",
+      "name": "NetPhantom Stale Sweep and Retention Pruning"
+    }
+  ]
+}
