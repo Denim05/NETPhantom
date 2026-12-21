@@ -1,0 +1,170 @@
+import { appConfig } from "@/config";
+import type {
+  AgentEnrollRequest,
+  AgentEnrollResponse,
+  AgentListResponse,
+  AgentRevokeResponse,
+  AgentSummaryResponse,
+  ApiErrorPayload,
+  AuditLogListResponse,
+  AuthSessionResponse,
+  DataSourceType,
+  DeviceListResponse,
+  DeviceResponse,
+  HealthLiveResponse,
+  LoginRequest,
+  OverviewTelemetryResponse,
+  ProbeConfig,
+  RealtimePollResponse,
+  SystemSettingsResponse,
+  UserPreferencesResponse,
+  UserPreferencesUpdate,
+} from "./types";
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly requestId?: string;
+  readonly details?: Record<string, unknown>;
+
+  constructor(params: {
+    status: number;
+    code: string;
+    message: string;
+    requestId?: string;
+    details?: Record<string, unknown>;
+  }) {
+    super(params.message);
+    this.name = "ApiError";
+    this.status = params.status;
+    this.code = params.code;
+    this.requestId = params.requestId;
+    this.details = params.details;
+  }
+}
+
+async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const url = `${appConfig.apiBaseUrl}${path}`;
+  const headers = new Headers(init.headers);
+  if (init.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers,
+      credentials: "include",
+    });
+  } catch {
+    throw new ApiError({
+      status: 0,
+      code: "NETWORK_UNREACHABLE",
+      message: `Unable to reach NetPhantom API at ${appConfig.apiBaseUrl}. Verify the backend server is running.`,
+    });
+  }
+
+  if (!response.ok) {
+    let parsed: ApiErrorPayload | null = null;
+    try {
+      parsed = (await response.json()) as ApiErrorPayload;
+    } catch {
+      parsed = null;
+    }
+    throw new ApiError({
+      status: response.status,
+      code: parsed?.error?.code ?? `HTTP_${response.status}`,
+      message: parsed?.error?.message ?? response.statusText ?? "Request failed.",
+      requestId: parsed?.error?.request_id ?? response.headers.get("X-Request-ID") ?? undefined,
+      details: parsed?.error?.details,
+    });
+  }
+
+  return (await response.json()) as T;
+}
+
+export const api = {
+  healthLive: () => apiRequest<HealthLiveResponse>("/health/live"),
+
+  login: (payload: LoginRequest) =>
+    apiRequest<AuthSessionResponse>("/api/v1/auth/login", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  startDemoSession: () =>
+    apiRequest<AuthSessionResponse>("/api/v1/auth/demo-session", {
+      method: "POST",
+    }),
+
+  logout: () =>
+    apiRequest<{ status: "logged_out" }>("/api/v1/auth/logout", {
+      method: "POST",
+    }),
+
+  getMe: () => apiRequest<AuthSessionResponse>("/api/v1/auth/me"),
+
+  getOverview: () => apiRequest<OverviewTelemetryResponse>("/api/v1/telemetry/overview"),
+
+  listAgents: () => apiRequest<AgentListResponse>("/api/v1/agents"),
+
+  enrollAgent: (payload: AgentEnrollRequest) =>
+    apiRequest<AgentEnrollResponse>("/api/v1/agents/enroll", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  revokeAgent: (agentId: string) =>
+    apiRequest<AgentRevokeResponse>(`/api/v1/agents/${encodeURIComponent(agentId)}/revoke`, {
+      method: "POST",
+    }),
+
+  updateAgentConfig: (agentId: string, probe_config: ProbeConfig) =>
+    apiRequest<AgentSummaryResponse>(`/api/v1/agents/${encodeURIComponent(agentId)}/config`, {
+      method: "PATCH",
+      body: JSON.stringify({ probe_config }),
+    }),
+
+  listDevices: (params: {
+    source_type: DataSourceType;
+    status?: string;
+    search?: string;
+  }) => {
+    const qs = new URLSearchParams({ source_type: params.source_type });
+    if (params.status && params.status !== "ALL") qs.set("status", params.status);
+    if (params.search && params.search.trim()) qs.set("search", params.search.trim());
+    return apiRequest<DeviceListResponse>(`/api/v1/devices?${qs.toString()}`);
+  },
+
+  getDevice: (deviceId: string) =>
+    apiRequest<DeviceResponse>(`/api/v1/devices/${encodeURIComponent(deviceId)}`),
+
+  getSystemSettings: () => apiRequest<SystemSettingsResponse>("/api/v1/settings/system"),
+
+  getPreferences: () => apiRequest<UserPreferencesResponse>("/api/v1/settings/preferences"),
+
+  updatePreferences: (payload: UserPreferencesUpdate) =>
+    apiRequest<UserPreferencesResponse>("/api/v1/settings/preferences", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  listAuditLogs: (params: { action?: string; limit?: number; offset?: number } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.action?.trim()) qs.set("action", params.action.trim());
+    if (params.limit !== undefined) qs.set("limit", String(params.limit));
+    if (params.offset !== undefined) qs.set("offset", String(params.offset));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiRequest<AuditLogListResponse>(`/api/v1/audit-logs${suffix}`);
+  },
+
+  pollRealtime: (params: { channels: string[]; afterCursor: number; limit?: number }) => {
+    const qs = new URLSearchParams({
+      channels: params.channels.join(","),
+      after_cursor: String(params.afterCursor),
+      limit: String(params.limit ?? 50),
+    });
+    return apiRequest<RealtimePollResponse>(`/api/v1/realtime/poll?${qs.toString()}`);
+  },
+};

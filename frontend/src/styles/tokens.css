@@ -1,4 +1,4 @@
-/* Self-hosted WOFF2 typography per UX-DEC-01 & DEC-008 */
+/* Self-hosted WOFF2 typography per UX-DEC-01 & DEC-008 (zero external font CDN requests) */
 @import "@fontsource/space-grotesk/500.css";
 @import "@fontsource/space-grotesk/600.css";
 @import "@fontsource/space-grotesk/700.css";
@@ -37,18 +37,47 @@
   --color-accent-primary: #2563eb;
   --color-accent-primary-hover: #1d4ed8;
   --color-accent-blue-text: #60a5fa;
+  --color-accent-blue-tint: #112240;
+
   --color-accent-violet: #6d28d9;
   --color-accent-violet-border: #8b5cf6;
   --color-accent-violet-text: #a78bfa;
+  --color-accent-violet-pill: #c4b5fd;
+  --color-accent-violet-tint: #22173d;
 
   --color-status-success: #10b981;
+  --color-status-success-text: #34d399;
+  --color-status-success-pill: #6ee7b7;
+  --color-status-success-tint: #0b2922;
+
   --color-status-warning: #f59e0b;
+  --color-status-warning-text: #fbbf24;
+  --color-status-warning-pill: #fcd34d;
+  --color-status-warning-tint: #2d210b;
+
   --color-status-critical: #dc2626;
+  --color-status-critical-hover: #b91c1c;
+  --color-status-critical-border: #ef4444;
+  --color-status-critical-text: #f87171;
+  --color-status-critical-pill: #fca5a5;
+  --color-status-critical-tint: #341319;
+
   --color-status-info: #0284c7;
+  --color-status-info-text: #38bdf8;
+  --color-status-info-pill: #93c5fd;
+  --color-status-info-tint: #112240;
+
+  --color-chart-1: #60a5fa;
+  --color-chart-2: #a78bfa;
+  --color-chart-3: #2dd4bf;
+  --color-chart-4: #fbbf24;
+  --color-chart-5: #fb7185;
+  --color-chart-grid: #1e2a42;
 }
 
 :root {
   color-scheme: dark;
+
   --bg-app: #060911;
   --bg-sidebar: #0a0f1a;
   --bg-surface: #0e1525;
@@ -67,10 +96,60 @@
   --text-disabled: #586982;
   --text-on-accent: #ffffff;
 
+  --accent-primary: #2563eb;
+  --accent-primary-hover: #1d4ed8;
+  --accent-blue-text: #60a5fa;
+  --accent-blue-tint: #112240;
+
+  --accent-violet: #6d28d9;
+  --accent-violet-border: #8b5cf6;
+  --accent-violet-text: #a78bfa;
+  --accent-violet-pill: #c4b5fd;
+  --accent-violet-tint: #22173d;
+
+  --status-success: #10b981;
+  --status-success-text: #34d399;
+  --status-success-pill: #6ee7b7;
+  --status-success-tint: #0b2922;
+
+  --status-warning: #f59e0b;
+  --status-warning-text: #fbbf24;
+  --status-warning-pill: #fcd34d;
+  --status-warning-tint: #2d210b;
+
+  --status-critical: #dc2626;
+  --status-critical-hover: #b91c1c;
+  --status-critical-border: #ef4444;
+  --status-critical-text: #f87171;
+  --status-critical-pill: #fca5a5;
+  --status-critical-tint: #341319;
+
+  --status-info: #0284c7;
+  --status-info-text: #38bdf8;
+  --status-info-pill: #93c5fd;
+  --status-info-tint: #112240;
+
+  --status-neutral-border: #566e96;
+  --status-neutral-text: #cbd5e1;
+  --status-neutral-tint: #1b2538;
+
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
   --radius-xl: 10px;
+
+  --shadow-popover: 0 8px 24px -4px rgba(0, 0, 0, 0.55), 0 0 0 1px #2a3a57;
+  --shadow-modal: 0 20px 48px -12px rgba(0, 0, 0, 0.72), 0 0 0 1px #2a3a57;
+
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --easing-standard: cubic-bezier(0.2, 0, 0, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
 html {
@@ -79,6 +158,7 @@ html {
   font-family: var(--font-sans);
   scroll-padding-top: 96px;
   scroll-padding-bottom: 72px;
+  overflow-x: clip;
 }
 
 body {
@@ -86,18 +166,93 @@ body {
   min-height: 100vh;
   background-color: var(--bg-app);
   color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.43;
   -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tech {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
+.type-page-title {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 28px;
+  letter-spacing: -0.02em;
+}
+
+.type-section-title {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+  letter-spacing: -0.015em;
+}
+
+.type-kpi-lg {
+  font-family: var(--font-mono);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 28px;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.type-kpi-md {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  letter-spacing: -0.015em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle dot grid for PhantomSim topology workbench preview */
+.bg-topology-dots {
+  background-color: var(--bg-app);
+  background-image: radial-gradient(#162033 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* WCAG 2.2 AA Focus Indicators (7.17:1 contrast) */
 :focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
 }
 
+/* Skip link for keyboard accessibility */
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: 16px;
+  z-index: 100;
+  padding: 10px 16px;
+  border-radius: var(--radius-md);
+  background-color: var(--accent-primary);
+  color: var(--text-on-accent);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: top var(--duration-fast) var(--easing-standard);
+}
+
+.skip-link:focus {
+  top: 12px;
+}
+
+/* Reduced motion preference (OS-level or operator Settings preference FR-031) */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -109,17 +264,63 @@ body {
   }
 }
 
-/* UX-DEC-03: Clean high-contrast light print stylesheet for exported diagnostic reports */
+html.reduced-motion *,
+html.reduced-motion *::before,
+html.reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* Subtle dark scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg-app);
+}
+
+::-webkit-scrollbar-thumb {
+  background: #23314c;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #33476b;
+}
+
+/* UX-DEC-03: High-contrast light print stylesheet for exported diagnostic reports */
 @media print {
   :root {
     color-scheme: light;
+    --bg-app: #ffffff;
+    --bg-surface: #ffffff;
+    --bg-elevated: #f8fafc;
+    --bg-inset: #f1f5f9;
+    --border-subtle: #cbd5e1;
+    --border-default: #94a3b8;
+    --text-primary: #0f172a;
+    --text-secondary: #334155;
+    --text-muted: #475569;
   }
+
   html,
   body {
     background: #ffffff !important;
     color: #0f172a !important;
   }
+
   .no-print {
     display: none !important;
+  }
+
+  .print-panel {
+    background: #ffffff !important;
+    border: 1px solid #cbd5e1 !important;
+    color: #0f172a !important;
+    break-inside: avoid;
   }
 }
