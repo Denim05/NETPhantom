@@ -1,0 +1,40 @@
+# NetPhantom — Engineering Gap Audit
+
+| Field | Value |
+| :--- | :--- |
+| **Document ID** | `NP-ENG-GAP-AUDIT` |
+| **Audited Baseline Commit** | `339c63d` (`main`) |
+| **Audit Nature** | Strictly read-only repository inspection & evidence-backed gap classification (zero schema or runtime modifications in Workstream B) |
+
+---
+
+## 1. Classification Legend
+- **IMPLEMENTED AND VERIFIED** — Implemented in code and covered by executed automated tests.
+- **IMPLEMENTED BUT INCOMPLETE** — Partially implemented; specific gaps documented below.
+- **DOCUMENTED BUT NOT IMPLEMENTED** — Specified in Phase 0/1/2 docs, not yet built.
+- **NOT IMPLEMENTED** — Not yet present in codebase or docs.
+- **NOT REQUIRED FOR CURRENT PRODUCT SCOPE** — Explicitly excluded by approved architecture (e.g. microservices, Redis/Kafka).
+- **DEFERRED TO A FUTURE PHASE** — Scheduled for Phases 5–9.
+
+---
+
+## 2. Architecture & Engineering Gap Matrix
+
+| Domain | Classification | Source Evidence | Missing Functionality / Gap | Security / Reliability Impact | Priority | Measurable Acceptance Criteria |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Frontend Architecture & Routing** | IMPLEMENTED AND VERIFIED | `frontend/src/App.tsx`, `AppShell.tsx`, `vite.config.ts` | Only 10 core routes + lazy `/design-lab`; other 9 modules awaiting Stage 7 visual rollout | Low — clean route-level splitting and protected routes | P2 | All 10 routes maintain `0` TS errors, lazy 3D chunks, and `<80 kB` gzip entry |
+| **Auth, Sessions & RBAC** | IMPLEMENTED AND VERIFIED | `backend/app/core/rbac.py`, `auth_service.py`, `security.py` | Operator Argon2id login, HttpOnly cookie JWT, 60m Demo Sandbox, admin/operator/demo roles verified (`42/42` tests). Refresh-token rotation & MFA not implemented | Medium — single JWT without refresh rotation or MFA for admin role | P1 (refresh/revocation), P2 (MFA) | Session revocation list or short-lived access + refresh token rotation tested on logout/compromise |
+| **API Client & State Management** | IMPLEMENTED AND VERIFIED | `frontend/src/lib/api-client.ts`, `types.ts`, `ui-store.ts` | Centralized typed fetch, 15s `AbortController` timeout, TanStack Query cache, Zustand UI state | Low — runtime response schema validation (e.g., Zod) optional if backend contracts drift | P2 | All API methods typed + unit tested for network timeout, 401 expiry, and 403 isolation |
+| **Realtime Polling & Deduplication** | IMPLEMENTED AND VERIFIED | `frontend/src/hooks/use-realtime-polling.ts`, `backend/app/realtime/event_bus.py` | Cursor-based HTTP polling, bounded 200-ID dedupe set, tab-hidden pause, exp backoff. Event bus is single-process in-memory (`deque`) | Medium — restarting backend resets in-memory cursor sequence to `0` | P1 | Persist/seed monotonic cursor epoch or emit `cursor_reset` flag so polling clients re-sync cleanly across backend restarts |
+| **Backend Services & Validation** | IMPLEMENTED AND VERIFIED | `backend/app/services/`, `backend/app/schemas/` | Modular monolith (`agent`, `auth`, `device`, `settings`, `telemetry`), strict Pydantic v2 `extra="forbid"`, SSRF target validation | Low — zero `shell=True`, strict query bounds (`limit <= 500`) | P2 | Maintain 100% `mypy --strict` and Ruff clean across all services |
+| **Rate Limiting & Payload Caps** | IMPLEMENTED BUT INCOMPLETE | `backend/app/core/middleware.py`, `auth_service.py` | Payload caps (`1 MB` / `5 MB` telemetry) and login/demo rate limiters exist; agent `/telemetry` and `/heartbeat` lack per-agent rate limiter | Medium — compromised agent token could flood ingestion until revoked | P1 | Per-agent sliding-window limiter (`429` + `Retry-After`) verified by backend test |
+| **Transactions & Idempotency** | IMPLEMENTED AND VERIFIED | `agent_service.py`, `models/telemetry.py` (`uq_metrics_agent_batch`) | PostgreSQL `ON CONFLICT DO NOTHING` idempotent batch ingestion verified E2E | Low — zero duplicate rows on lost-response replay | P0 (Maintained) | E2E duplicate replay returns `accepted=0, deduplicated=N` with exact DB row count |
+| **Structured Logging & Secret Redaction** | IMPLEMENTED AND VERIFIED | `backend/app/core/logging.py`, `agent/netphantom_agent/logging.py` | JSON structured logging with `X-Request-ID` and secret redaction filters verified | Low — zero raw tokens/passwords in logs or quarantine diagnostics | P0 (Maintained) | Automated secret-scrubbing tests remain green in backend and agent |
+| **Health Checks & Graceful Shutdown** | IMPLEMENTED AND VERIFIED | `backend/app/api/health.py`, `factory.py`, `agent/lifecycle.py` | `/health/live`, `/health/ready` (DB check), FastAPI lifespan `dispose_engine()`, Windows-safe agent `SIGINT/SIGTERM/SIGBREAK` + WAL checkpoint | Low — agent flushes bounded final batch on shutdown | P0 (Maintained) | Health probes and mid-interval shutdown tests pass |
+| **Background Maintenance & Retention** | IMPLEMENTED BUT INCOMPLETE | `backend/app/api/v1/internal_tasks.py` | `CRON_SECRET`-authenticated `/internal/tasks/maintenance` marks stale agents `OFFLINE` (>30s), auto-pauses idle sims (>15m), prunes raw metrics (7d/72h); does not yet update associated `devices.status = 'OFFLINE'` when marking agent stale | Medium — Device Center can briefly show `ONLINE` after agent heartbeat expires until next update | P1 | Update `Device.status = "OFFLINE"` in same transaction when `AgentRegistration` transitions `ONLINE -> OFFLINE` |
+| **PostgreSQL Schema, Indexes & Provenance** | IMPLEMENTED AND VERIFIED | `backend/alembic/versions/0001_initial_schema.py`, `backend/tests/test_database_schema.py` | 16 normalized tables, BRIN + composite indexes, DB-level CHECK constraints preventing `REAL_AGENT` / `SIMULATED_ENGINE` mixing | Low — verified by 8 negative schema tests | P0 (Maintained) | All 16 tables + provenance negative tests pass on PG16 |
+| **Local Agent SQLite WAL & Quarantine** | IMPLEMENTED AND VERIFIED | `agent/netphantom_agent/buffer.py`, `transport.py`, `test_m44_hardening_audit.py` | `RLock` thread safety, combined `.db/-wal/-shm` accounting, `auto_vacuum=INCREMENTAL`, local `quarantined_batches` table, `409` distinction. Dedicated operator quarantine CLI (`--list-quarantine`/`--requeue`) and multi-hour 50 MB soak test outstanding | Medium — operators currently inspect quarantine programmatically rather than via CLI flags | P1 (CLI), P2 (soak) | Add `--list-quarantine` / `--requeue-batch` CLI flags in Milestone 4.6 and execute 50 MB host soak test |
+| **Backup, Restore & Disaster Recovery** | DOCUMENTED BUT NOT IMPLEMENTED | `docs/architecture/02_DATABASE_DESIGN.md` | No automated `pg_dump`/PITR backup scripts or documented restore drill test in repo | High for production — data loss risk if managed DB lacks automated PITR | P1 | Document and test `pg_dump`/`pg_restore` runbook on local PG16 container |
+| **CI/CD & Dependency Scanning** | IMPLEMENTED BUT INCOMPLETE | `.github/workflows/ci.yml` | Runs backend Ruff/Mypy/Alembic/PG16 Pytest, agent Ruff/Pytest, frontend typecheck/Vitest/build, secret regex & `shell=True` hygiene. Missing automated dependency vulnerability gates (`pip-audit`, `npm audit --audit-level=high`) and agent strict `mypy` in CI | Medium — transitive npm/pip CVEs not blocked automatically in CI | P1 | Add `pip-audit`, `npm audit` reporting, and agent `mypy --strict` to `ci.yml` |
+| **External Embarko PostgreSQL Connectivity** | DOCUMENTED BUT NOT IMPLEMENTED (UNVERIFIED) | `docs/deployment/POSTGRES_CONNECTIVITY_VALIDATION.md` | Live outbound TCP/TLS connectivity from Embarko cloud runtime to managed PostgreSQL remains unverified; hybrid fallback (`OPT-DEC-05`) prepared | High for deployment — determines whether backend deploys on Embarko or hybrid Python host | P0 (Pre-Deploy) | Execute disposable live connectivity test from Embarko runtime (no prod credentials) |
+| **Redis / Kafka / Microservices** | NOT REQUIRED FOR CURRENT PRODUCT SCOPE | `docs/architecture/01_SYSTEM_ARCHITECTURE.md` | Intentionally excluded to respect modular monolith & 256 MB memory constraints | N/A | N/A | Maintain modular monolith unless multi-instance horizontal scaling is required |
