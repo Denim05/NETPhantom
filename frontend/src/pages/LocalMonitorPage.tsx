@@ -141,7 +141,7 @@ export function LocalMonitorPage() {
       seriesItems
         .filter((p) => p.latency_avg_ms !== null || p.gateway_rtt_ms !== null)
         .map((p) => ({
-          label: new Date(p.recorded_at).toLocaleTimeString([], {
+          timestamp: new Date(p.recorded_at).toLocaleTimeString([], {
             hour: "2-digit",
             minute: "2-digit",
             second: "2-digit",
@@ -493,6 +493,8 @@ export function LocalMonitorPage() {
                   }
                   onRetry={() => void seriesQuery.refetch()}
                 />
+              ) : seriesQuery.isLoading ? (
+                <Skeleton className="h-56 w-full" />
               ) : (
                 <TelemetryChartFrame
                   title="Host Latency, Gateway RTT & Jitter"
@@ -502,7 +504,6 @@ export function LocalMonitorPage() {
                   primaryLabel="Avg Latency"
                   secondaryLabel="Gateway RTT"
                   data={chartData}
-                  loading={seriesQuery.isLoading}
                   emptyTitle="Waiting for Verified Agent Telemetry"
                   emptyDescription="Agent credential is active on the backend. Live psutil interface counters, Windows ICMP latency/loss, gateway reachability, and dnspython telemetry populate automatically once the local agent streams its first batch."
                 />

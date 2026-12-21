@@ -4,6 +4,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { ContactShadows, Environment, Lightformer, OrbitControls } from "@react-three/drei";
 
 export type HardwareViewPreset = "overview" | "wan" | "lan" | "security";
+export type HardwareVisualTheme = "default" | "cinematic" | "liquid_glass" | "cyber_infra";
 export type HardwareVisualState =
   | "ONLINE"
   | "DEGRADED"
@@ -15,6 +16,7 @@ export type HardwareVisualState =
 interface GatewayApplianceSceneProps {
   status: HardwareVisualState;
   viewPreset: HardwareViewPreset;
+  visualTheme?: HardwareVisualTheme;
   reducedMotion: boolean;
   onContextLost?: () => void;
 }
@@ -80,35 +82,40 @@ function CameraRig({
 
 function EnterpriseGatewayMesh({
   status,
+  visualTheme,
   reducedMotion,
 }: {
   status: HardwareVisualState;
+  visualTheme: HardwareVisualTheme;
   reducedMotion: boolean;
 }) {
   const rootRef = React.useRef<THREE.Group>(null);
   const ledMatRef = React.useRef<THREE.MeshStandardMaterial>(null);
   const ledCfg = ledColorForStatus(status);
 
-  // Reusable shared PBR materials for crisp hardware realism and low draw overhead
+  // Reusable shared PBR materials calibrated per visual concept
   const materials = React.useMemo(() => {
+    const isLiquid = visualTheme === "liquid_glass";
+    const isCinematic = visualTheme === "cinematic";
+    const isCyber = visualTheme === "cyber_infra";
     return {
       chassis: new THREE.MeshStandardMaterial({
-        color: "#111622",
-        metalness: 0.72,
-        roughness: 0.36,
+        color: isLiquid ? "#1e2636" : isCinematic ? "#0c1018" : "#111622",
+        metalness: isLiquid ? 0.84 : 0.74,
+        roughness: isLiquid ? 0.24 : isCinematic ? 0.3 : 0.34,
       }),
       topPlate: new THREE.MeshStandardMaterial({
-        color: "#151b29",
-        metalness: 0.78,
-        roughness: 0.28,
+        color: isLiquid ? "#273247" : isCinematic ? "#121824" : "#151b29",
+        metalness: isLiquid ? 0.88 : 0.78,
+        roughness: isLiquid ? 0.2 : 0.28,
       }),
       faceplate: new THREE.MeshStandardMaterial({
-        color: "#1c2333",
-        metalness: 0.86,
-        roughness: 0.24,
+        color: isLiquid ? "#334155" : isCinematic ? "#171e2d" : "#1c2333",
+        metalness: isLiquid ? 0.92 : 0.86,
+        roughness: isLiquid ? 0.18 : 0.24,
       }),
       rackEar: new THREE.MeshStandardMaterial({
-        color: "#222b3e",
+        color: isLiquid ? "#3f4f66" : "#222b3e",
         metalness: 0.88,
         roughness: 0.22,
       }),
@@ -118,19 +125,19 @@ function EnterpriseGatewayMesh({
         roughness: 0.85,
       }),
       portShield: new THREE.MeshStandardMaterial({
-        color: "#64748b",
-        metalness: 0.92,
-        roughness: 0.22,
+        color: isLiquid ? "#94a3b8" : "#64748b",
+        metalness: 0.94,
+        roughness: 0.2,
       }),
       sfpCage: new THREE.MeshStandardMaterial({
-        color: "#94a3b8",
+        color: isLiquid ? "#cbd5e1" : "#94a3b8",
         metalness: 0.94,
         roughness: 0.18,
       }),
       accentBlue: new THREE.MeshStandardMaterial({
-        color: "#3b82f6",
-        emissive: "#2563eb",
-        emissiveIntensity: 0.65,
+        color: isCyber ? "#8b5cf6" : "#3b82f6",
+        emissive: isCyber ? "#7c3aed" : "#2563eb",
+        emissiveIntensity: isLiquid ? 0.45 : isCyber ? 0.95 : 0.65,
         metalness: 0.5,
         roughness: 0.25,
       }),
@@ -140,13 +147,13 @@ function EnterpriseGatewayMesh({
         roughness: 0.92,
       }),
       glassBezel: new THREE.MeshPhysicalMaterial({
-        color: "#0b1120",
+        color: isLiquid ? "#1e293b" : "#0b1120",
         metalness: 0.1,
-        roughness: 0.08,
+        roughness: 0.06,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.06,
+        clearcoatRoughness: 0.05,
         transparent: true,
-        opacity: 0.78,
+        opacity: isLiquid ? 0.68 : 0.78,
       }),
       louverSlot: new THREE.MeshStandardMaterial({
         color: "#06080d",
@@ -154,7 +161,7 @@ function EnterpriseGatewayMesh({
         roughness: 0.9,
       }),
     };
-  }, []);
+  }, [visualTheme]);
 
   // Dispose GPU materials cleanly on unmount
   React.useEffect(() => {
@@ -318,9 +325,22 @@ function EnterpriseGatewayMesh({
 export default function GatewayApplianceScene({
   status,
   viewPreset,
+  visualTheme = "default",
   reducedMotion,
   onContextLost,
 }: GatewayApplianceSceneProps) {
+  const isLiquid = visualTheme === "liquid_glass";
+  const isCinematic = visualTheme === "cinematic";
+  const isCyber = visualTheme === "cyber_infra";
+  const mountedRef = React.useRef(true);
+
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   return (
     <Canvas
       dpr={[1, 2]}
@@ -331,64 +351,77 @@ export default function GatewayApplianceScene({
         alpha: true,
         powerPreference: "high-performance",
         toneMapping: THREE.ACESFilmicToneMapping,
-        toneMappingExposure: 1.05,
+        toneMappingExposure: isLiquid ? 1.18 : isCinematic ? 1.12 : 1.05,
       }}
       onCreated={({ gl }) => {
         const canvas = gl.domElement;
         canvas.addEventListener("webglcontextlost", (e) => {
+          if (!mountedRef.current) return;
           e.preventDefault();
           onContextLost?.();
         });
       }}
       aria-hidden="true"
     >
-      {/* Controlled Studio Lighting — Zero External HDRI CDN */}
-      <ambientLight intensity={0.35} />
+      {/* Controlled Concept-Calibrated Studio Lighting — Zero External HDRI CDN */}
+      <ambientLight intensity={isLiquid ? 0.62 : isCinematic ? 0.24 : 0.34} />
       <directionalLight
-        position={[4.5, 6.0, 5.0]}
-        intensity={1.6}
-        color="#f8fafc"
+        position={isCinematic ? [2.5, 7.0, 4.2] : [4.5, 6.0, 5.0]}
+        intensity={isCinematic ? 2.1 : isLiquid ? 1.8 : 1.5}
+        color={isLiquid ? "#ffffff" : "#f8fafc"}
         castShadow
         shadow-mapSize-width={1024}
         shadow-mapSize-height={1024}
       />
-      <directionalLight position={[-4.5, 2.5, -2.5]} intensity={0.75} color="#60a5fa" />
-      <pointLight position={[2.2, 0.8, 2.2]} intensity={0.45} color="#8b5cf6" />
+      <directionalLight
+        position={[-4.5, 2.5, -2.5]}
+        intensity={isCyber ? 1.35 : isCinematic ? 1.05 : 0.8}
+        color={isCyber ? "#3b82f6" : isLiquid ? "#cbd5e1" : "#60a5fa"}
+      />
+      <pointLight
+        position={[2.4, 0.9, 2.2]}
+        intensity={isCyber ? 1.15 : isCinematic ? 0.55 : 0.4}
+        color={isCyber ? "#8b5cf6" : isLiquid ? "#93c5fd" : "#8b5cf6"}
+      />
 
       <Environment resolution={256}>
         <Lightformer
           form="rect"
-          intensity={2.2}
-          color="#e2e8f0"
-          scale={[8, 2, 1]}
+          intensity={isLiquid ? 3.0 : isCinematic ? 2.6 : 2.2}
+          color={isLiquid ? "#f8fafc" : "#e2e8f0"}
+          scale={[8, 2.4, 1]}
           position={[0, 5, 2]}
           rotation={[Math.PI / 2.2, 0, 0]}
         />
         <Lightformer
           form="rect"
-          intensity={1.4}
-          color="#3b82f6"
+          intensity={isCyber ? 2.1 : 1.4}
+          color={isLiquid ? "#e0f2fe" : "#3b82f6"}
           scale={[6, 1.5, 1]}
           position={[-5, 1.5, 1]}
           rotation={[0, Math.PI / 2, 0]}
         />
         <Lightformer
           form="rect"
-          intensity={0.9}
-          color="#8b5cf6"
+          intensity={isCyber ? 1.8 : 0.9}
+          color={isCyber ? "#a855f7" : isLiquid ? "#e2e8f0" : "#8b5cf6"}
           scale={[5, 1.5, 1]}
           position={[5, 1.2, -1]}
           rotation={[0, -Math.PI / 2, 0]}
         />
       </Environment>
 
-      <EnterpriseGatewayMesh status={status} reducedMotion={reducedMotion} />
+      <EnterpriseGatewayMesh
+        status={status}
+        visualTheme={visualTheme}
+        reducedMotion={reducedMotion}
+      />
 
       <ContactShadows
         position={[0, -0.34, 0]}
-        opacity={0.55}
+        opacity={isCinematic ? 0.72 : isLiquid ? 0.36 : 0.58}
         scale={7.5}
-        blur={2.2}
+        blur={isLiquid ? 2.8 : 2.0}
         far={2.2}
         color="#020617"
       />

@@ -1,3 +1,4 @@
+import * as React from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuthSession } from "@/hooks/use-auth";
 import { NetPhantomLogo } from "@/components/brand/NetPhantomLogo";
@@ -13,6 +14,8 @@ import { PhantomAIPage } from "@/pages/PhantomAIPage";
 import { DiagnosticHistoryPage } from "@/pages/DiagnosticHistoryPage";
 import { AnalyticsReportsPage } from "@/pages/AnalyticsReportsPage";
 import { SettingsPage } from "@/pages/SettingsPage";
+
+const LazyDesignLabPage = React.lazy(() => import("@/pages/DesignLabPage"));
 
 function SessionBootScreen() {
   return (
@@ -57,6 +60,20 @@ export function App() {
         <Route path="/history" element={<DiagnosticHistoryPage />} />
         <Route path="/analytics" element={<AnalyticsReportsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
+        <Route
+          path="/design-lab"
+          element={
+            <React.Suspense
+              fallback={
+                <div className="p-6 font-mono-tech text-[12px] text-[var(--text-muted)]">
+                  Loading Visual Concept Lab…
+                </div>
+              }
+            >
+              <LazyDesignLabPage />
+            </React.Suspense>
+          }
+        />
       </Route>
 
       <Route path="*" element={<Navigate to={session ? "/" : "/login"} replace />} />

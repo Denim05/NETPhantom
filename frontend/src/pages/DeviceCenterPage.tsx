@@ -123,7 +123,7 @@ export function DeviceCenterPage() {
       (deviceSeriesQuery.data?.items ?? [])
         .filter((p) => p.latency_avg_ms !== null || p.gateway_rtt_ms !== null)
         .map((p) => ({
-          label: new Date(p.recorded_at).toLocaleTimeString([], {
+          timestamp: new Date(p.recorded_at).toLocaleTimeString([], {
             hour: "2-digit",
             minute: "2-digit",
           }),
@@ -481,6 +481,8 @@ export function DeviceCenterPage() {
                         }
                         onRetry={() => void deviceSeriesQuery.refetch()}
                       />
+                    ) : deviceSeriesQuery.isLoading ? (
+                      <Skeleton className="h-48 w-full" />
                     ) : (
                       <TelemetryChartFrame
                         title="Recent Device Latency & Gateway RTT"
@@ -490,7 +492,6 @@ export function DeviceCenterPage() {
                         primaryLabel="Avg Latency"
                         secondaryLabel="Gateway RTT"
                         data={deviceChartData}
-                        loading={deviceSeriesQuery.isLoading}
                         emptyTitle="No telemetry samples stored for this device yet"
                         emptyDescription="Historical latency, jitter, and packet-loss series appear here once the local agent streams verified batches (or virtual simulations run in Phase 5)."
                       />
