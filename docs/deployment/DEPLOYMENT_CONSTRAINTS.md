@@ -1,0 +1,67 @@
+# NetPhantom — Consolidated Deployment Constraints & Architecture Optimization Review
+
+| Field | Value |
+| :--- | :--- |
+| **Document ID** | `NP-DEPLOY-04` |
+| **Milestone** | Phase 3, Milestone 3.4 — Embarko Hosting Constraints Validation |
+| **Version** | `1.0.0` |
+| **Review Date** | `2026-12-21` |
+| **Status** | Architecture Constraint Audit Complete |
+| **Traceability** | `DEC-001`, `DEC-002`, `DEC-004`, `ADR-014`, `ADR-017`, `ADR-019`, `RSK-001`–`RSK-010` |
+
+---
+
+## 1. Consolidated Platform & Architecture Constraint Matrix
+
+| Constraint Category | Embarko Hard Constraint | Current Milestone 3.3 / Planned State | Empirical Risk Level | Required Optimization / Mitigation |
+| :--- | :--- | :--- | :---: | :--- |
+| **Container Memory** | **256 MB hard cap** (zero swap, non-raisable, Linux OOM-kill `137`) | Full stack + Argon2id 64 MiB = **OOM Killed (`Exit 137`)** | **CRITICAL** | Either apply 256 MB profile optimizations (`P3`: `201.29 MiB` peak / `P4`: `174.39 MiB` peak) OR deploy API on `>=512 MB` host (Option 2). |
+| **Argon2id Login Spike & Cold Start** | Single 256 MB container shares heap between ML + auth | `memory_cost=65536` (64 MiB) + module-level `_DUMMY_PASSWORD_HASH` spike (`151.30 MiB` startup peak) | **CRITICAL** | Precompute static dummy hash (`-64 MiB` startup spike, `-1.0 s` startup) and tune Argon2id to OWASP 2024 `m=19456` KiB (`19 MiB`, `t=2, p=1`) (`-45 MiB` per-login peak). |
+| **Worker Count** | **Single process only** (`workers=1`) | `backend/main.py` runs 1 Uvicorn worker | **LOW (Aligned)** | Strictly enforce `workers=1` on Embarko. Never run `--workers 2` (2 workers alone require `~190 MiB` before ML). |
+| **ML Execution Concurrency** | Single process, limited free-tier CPU, 256 MB RAM | Planned Phase 6 `IsolationForest` fit (`+75.8 MiB` import + scratch trees) | **HIGH** | Wrap `IsolationForest.fit()` in `asyncio.Semaphore(1)` + bounded `ThreadPoolExecutor(max_workers=1)` so concurrent diagnosis requests serialize fits instead of doubling peak RAM. |
+| **PostgreSQL TLS & URL Parsing** | External managed PG requires TLS (`?sslmode=require`) | `engine.py` passes raw `DATABASE_URL` to `asyncpg` → **`TypeError` crash on `?sslmode=require`** | **HIGH** | Normalize `sslmode`/`channel_binding` query params into `ssl.SSLContext` via `connect_args["ssl"]` and add explicit `timeout=5.0, command_timeout=15.0`. |
+| **Database Pool Sizing** | Free external PG tiers cap connections (Neon/Supabase) + 1 worker | `engine.py` uses `pool_size=5, max_overflow=5` (up to 10 conns), no `pool_recycle` | **MEDIUM** | Tune cloud default to `pool_size=2, max_overflow=3, pool_recycle=300, pool_timeout=10` (+ `statement_cache_size=0` for PgBouncer `:6543`). Saves external PG slots with only `0.77 MiB` difference locally. |
+| **WebSockets & Realtime** | **WebSockets unsupported on Embarko** | `ADR-019`: `http_polling` mode implemented; `/ws/v1/stream` returns `4403` when disabled | **RESOLVED** | Keep `REALTIME_TRANSPORT_MODE=http_polling` on Embarko. Client polls `/api/v1/realtime/poll` at `2,000 ms` active / `5,000 ms` idle; pause when `document.hidden === true`. |
+| **In-Memory Event Ring** | Must stay bounded within 256 MB | `RealtimeEventBus(max_events=500)` (`+0.50 MiB` measured) | **LOW (Safe)** | Retain `max_events=500` (hard ceiling `<=1000`). Add per-channel payload byte guard (`<=8 KiB`/event) so ring can never exceed `~4 MiB` worst-case. |
+| **Background Maintenance** | No `APScheduler` / in-process timers | `embarko.json` schedules `GET /api/v1/internal/tasks/maintenance` every 10 min (`CRON_SECRET`) | **RESOLVED** | Keep `RUN_LOCAL_BACKGROUND_TASKS=false` on Embarko; use `step_to_now()` (`<=10` ticks/read) for deterministic simulation progression (`ADR-014`). |
+| **External TCP `5432`/`6543` Egress** | Undocumented egress policy | **`UNVERIFIED`** | **HIGH (Blocker Gate)** | Validate empirically from Embarko against a disposable external Postgres DB before Phase 9 commit to Option 1. |
+
+---
+
+## 2. Detailed Component-by-Component Engineering Review
+
+### 2.1 Components Exceeding the 256 MB Hosting Ceiling
+Empirical profiling ([MEMORY_PROFILE.md](file:///d:/NETPhantom/docs/deployment/MEMORY_PROFILE.md)) isolated the exact culprits causing `P1` (`Exit 137`):
+
+1. **`scikit-learn` + `scipy` + OpenBLAS (`+75.78 MiB` cumulative / `+99.35 MiB` isolated)**: Required for approved `IsolationForest` anomaly detection (`AI-001`). Fits comfortably ONLY when paired with Argon2id `19 MiB` and removal of Pandas from runtime memory.
+2. **Synchronous Argon2id `64 MiB` (`+64.0 MiB` transient peak)**: Both at cold startup (`auth_service.py:21`) and on every operator login (`security.py:19`). Overlapping a 64 MiB login with an already-loaded ML heap pushes container usage over 256 MiB immediately.
+3. **`pandas` (`+35.01 MiB` cumulative / `+48.61 MiB` isolated)**: Adds the tipping-point memory that transforms survival (`P2/P3`) into an instant kernel OOM kill (`P1`). Because `numpy` is already required by `scikit-learn`, replacing Pandas DataFrames with NumPy structured/2D arrays in backend runtime services eliminates `35–48 MiB` with zero loss of analytical capability.
+4. **`google-genai` SDK (`+27.66 MiB` cumulative / `+51.68 MiB` isolated)**: Optional optimization lever. Keeping `google-genai` leaves `54.71 MiB` headroom (`P3`); switching Gemini HTTP calls to `httpx` REST (already installed) yields `81.61 MiB` headroom (`P4`).
+
+### 2.2 Startup Time & Request Memory Overhead
+- **Cold startup (`P6`)**: Live single-worker Uvicorn reached `GET /health/ready == 200` in **`2,257.7 ms`** under the 256 MB cap. Roughly `~1,000 ms` of that time was spent computing `_DUMMY_PASSWORD_HASH` at import time; precomputing the dummy hash drops expected cold start to **`~1.1–1.3 s`**.
+- **Per-request overhead (`P2`, `P3`, `P4`, `P6`)**:
+  - 20 sequential live polls over TCP increased Uvicorn worker RSS by only **`+1.09 MiB`** (`94.03` → `95.12 MiB`) with **`p50 = 3.32 ms`** latency.
+  - A burst of 20 simultaneous async requests (15 polls + 5 telemetry overview DB queries) raised container `cg_current` by **`+2.86 to +4.58 MiB`** and settled cleanly after GC.
+
+### 2.3 HTTP Polling Frequency & Free-Tier CPU Budget
+Under Embarko's free-tier server CPU limit (`app-limits.md`):
+- **Active workspace polling (PhantomSim / Local Monitor / PhantomDetect open)**: `2,000 ms` interval (`0.5 req/s` per active judge tab). With `p50 = 3.32 ms`, 5 concurrent judge browsers generate `2.5 req/s` (~`8.3 ms/s` CPU = `<1%` single-core utilization).
+- **Idle/Overview pages**: `5,000 ms` interval (`0.2 req/s` per tab).
+- **Background browser tabs (`document.visibilityState === "hidden"`)**: Pause polling automatically and resume with single catch-up fetch on tab focus.
+- **Error backoff**: Exponential jittered backoff (`2s → 4s → 8s → 16s`, max `30s`) when backend returns `503` or network error, preventing thundering-herd retries during transient DB recovery.
+
+### 2.4 Bounded Rolling Metric Windows (Phase 6 Readiness)
+Per `ADR-017`, in-memory anomaly feature windows remain strictly bounded:
+- Max `50` tracked entities × `120` samples × `7` float64 features = `42,000` floats × `8 bytes` = **`336 KiB`** total raw NumPy buffer across the entire server process — virtually zero RAM impact when kept as pure NumPy rather than Pandas DataFrames.
+
+---
+
+## 3. Updates to Risk Register (`RSK-001` & New Empirical Risks)
+
+| Risk ID | Updated Empirical Assessment | Status |
+| :--- | :--- | :---: |
+| **`RSK-001` (Embarko 256 MB RAM & External DB)** | **CONFIRMED CRITICAL**: Unoptimized full stack empirically OOM-kills (`Exit 137`) at `>256 MiB`. Mitigable via `P3`/`P4` optimizations (`54.7–81.6 MiB` headroom) OR Option 2 split API host (`>=512 MB`). External Postgres TCP egress remains `UNVERIFIED`. | **Escalated for Decision** |
+| **`RSK-002` (WebSockets Blocked on Embarko)** | **MITIGATED**: `ADR-019` `http_polling` verified at `p50 = 3.32 ms` in live 256 MB Uvicorn container with zero WS retry overhead. | **Controlled** |
+| **`RSK-015` *(New)* (`asyncpg` `?sslmode=require` Crash)** | **CONFIRMED HIGH**: Managed Postgres connection strings with `?sslmode=require` raise `TypeError` in `asyncpg 0.32.0` unless translated into `ssl.SSLContext` inside `engine.py`. | **Action Required (Pre-Cloud)** |
+| **`RSK-016` *(New)* (Concurrent IsolationForest Fits)** | **MEDIUM**: Two simultaneous `IsolationForest.fit()` calls could briefly overlap scratch arrays inside 256 MB. Mitigate via `asyncio.Semaphore(1)` serialization in Phase 6. | **Planned (Phase 6)** |
