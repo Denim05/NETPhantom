@@ -95,10 +95,10 @@ flowchart LR
 - **Testing Procedures**: Automated contrast ratio verification, persona walkthrough (especially Mobile Judge `UC-010` and Real Offline State `UC-001-A2`).
 - **Known Risks**: `RSK-011` (interactive React Flow canvas usability on mobile phones), `RSK-012` (scope creep across 10 modules).
 - **Completion Checklist**:
-  - [ ] Dark-first token palette & typography verified for WCAG 2.1 AA
-  - [ ] Real vs. Simulated visual provenance rules codified
-  - [ ] Desktop, tablet, and mobile specs approved for all 10 modules
-  - [ ] Empty, loading, offline, stale, and AI-fallback UI states designed
+  - [x] Dark-first token palette & typography verified mathematically for WCAG 2.2 AA (`docs/design/03_DESIGN_TOKENS.md`, `docs/design/16_ACCESSIBILITY_GUIDELINES.md`)
+  - [x] Real vs. Simulated vs. Demo Sandbox visual provenance rules codified (`docs/design/04_INFORMATION_ARCHITECTURE.md`)
+  - [x] Desktop, tablet, and mobile specs authored for all 10 modules across 7 breakpoints (`docs/design/07`–`15`)
+  - [x] Empty, loading, offline, stale, and AI-fallback UI states designed across all 10 modules
   - [ ] Stakeholder approval to proceed to Phase 3
 
 ---
