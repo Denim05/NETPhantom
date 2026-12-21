@@ -17,7 +17,7 @@ from app.models.agent import AgentRegistration
 from app.models.enums import AgentStatus, DataSourceType, SessionStatus
 from app.models.telemetry import MonitoringSession, NetworkMetric
 
-router = APIRouter(prefix="/api/v1/internal/tasks", tags=["internal-tasks"])
+router = APIRouter(prefix="/internal/tasks", tags=["internal-tasks"])
 
 
 def _rowcount(result: Result[Any]) -> int:
