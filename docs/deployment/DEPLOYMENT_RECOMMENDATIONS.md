@@ -4,9 +4,9 @@
 | :--- | :--- |
 | **Document ID** | `NP-DEPLOY-05` |
 | **Milestone** | Phase 3, Milestone 3.4 — Embarko Hosting Constraints Validation |
-| **Version** | `1.0.0` |
+| **Version** | `1.1.0` (Stakeholder Approvals Recorded & Post-Optimization Verified) |
 | **Date** | `2026-12-21` |
-| **Status** | Recommendations Ready for Stakeholder Approval |
+| **Status** | `OPT-DEC-01`–`OPT-DEC-05` Approved & Implemented — Live Embarko Egress Still `UNVERIFIED` |
 | **Traceability** | `DEC-001`–`DEC-004`, `ADR-014`, `ADR-017`, `ADR-019`, `NP-DEPLOY-01`–`NP-DEPLOY-04` |
 
 ---
@@ -78,14 +78,14 @@ No production code or approved technology was altered silently. Below are the **
 
 ---
 
-## 5. Stakeholder Decisions Required Before Applying Code Optimizations
+## 5. Stakeholder Decision Register (`OPT-DEC-01` – `OPT-DEC-05` — LOCKED `2026-12-21`)
 
-Because Milestone 3.4 is strictly a validation milestone, **none of the proposed adjustments below have been coded yet**. Please indicate approval/preference on each item before we proceed:
+All five deployment optimization decisions were formally reviewed and locked on `2026-12-21`, implemented in the Milestone 3.4 optimization patch, and verified across all 8 automated and empirical gates:
 
-| Decision ID | Proposed Technical Adjustment | Impact | Recommended Verdict |
+| Decision ID | Approved Technical Decision | Implementation & Verification Status | Stakeholder Verdict |
 | :--- | :--- | :--- | :---: |
-| **`OPT-DEC-01`** | Harden [backend/app/db/engine.py](file:///d:/NETPhantom/backend/app/db/engine.py) for `?sslmode=` → `SSLContext` translation, `connect_args` timeouts (`5s`/`15s`), `pool_size=2, max_overflow=3, pool_recycle=300`, and optional PgBouncer `statement_cache_size=0`. | Prevents `asyncpg` crash on Neon/Supabase URLs (`Check 3b`); safe across Docker and cloud. | **APPROVE** |
-| **`OPT-DEC-02`** | Replace import-time `_DUMMY_PASSWORD_HASH` generation with a static precomputed constant and tune Argon2id to OWASP 2024 `m=19456` KiB (`19 MiB`, `t=2, p=1`). | Cuts startup peak by `~64 MiB` (`-1.0 s` startup) and per-login peak by `45 MiB` while keeping OWASP-compliant Argon2id. | **APPROVE** |
-| **`OPT-DEC-03`** | Keep `scikit-learn` + `networkx` + `numpy` in backend runtime and avoid `pandas` in backend runtime hot paths (use `numpy` arrays directly) so Option 1 fits cleanly inside Embarko's 256 MB cap (`201.29 MiB` peak, `54.71 MiB` headroom). | Eliminates the `Exit 137` OOM crash (`P1`) without dropping `IsolationForest`, `NetworkX`, or `PostgreSQL`. | **APPROVE** |
-| **`OPT-DEC-04`** | Keep official `google-genai` SDK (`P3`: `54.71 MiB` headroom, strictly matches approved stack) **OR** switch Gemini calls to `httpx` REST (`P4`: `81.61 MiB` headroom, `+26.9 MiB` extra margin). | Choose between keeping official SDK (`P3`) vs maximizing 256 MB margin (`P4`). | **APPROVE `P3` (Keep Official `google-genai` SDK)** |
-| **`OPT-DEC-05`** | Confirm **Option 2** (Embarko Static Frontend SPA + `>=512 MB` Managed Python API + External PostgreSQL 16) as pre-authorized fallback ONLY IF live Embarko egress validation proves TCP `5432`/`6543` is blocked. | Protects competition schedule without ever compromising `DEC-001` (PostgreSQL). | **APPROVE CONTINGENCY** |
+| **`OPT-DEC-01`** | Harden [backend/app/db/engine.py](file:///d:/NETPhantom/backend/app/db/engine.py) for `asyncpg` SSL URL normalization, strict `TLSv1.2+` verification, `timeout=5s`/`command_timeout=15s`, `pool_size=2`, `max_overflow=3`, `pool_recycle=300`, `pool_timeout=10`, `pool_pre_ping=True`, and PgBouncer support. | **IMPLEMENTED & VERIFIED** (`test_deployment_optimizations.py` + live disposable `TLSv1.3` & outage recovery `opt_tls_1`–`3`, `opt_rec_1`–`3`). | **APPROVED** |
+| **`OPT-DEC-02`** | Precomputed static `TIMING_EQUALIZER_ARGON2ID_HASH`, OWASP-aligned Argon2id `m=19456` KiB (`t=2, p=1`), constant-time nonexistent-account verification, and bounded concurrency (`AUTH_MAX_CONCURRENT_VERIFICATIONS=1` default on dedicated single-thread executor + `malloc_trim(0)`). | **IMPLEMENTED & VERIFIED** (cuts live startup peak by `-59.9 MiB`, verifies legacy `m=65536` and new `m=19456` hashes seamlessly). | **APPROVED** |
+| **`OPT-DEC-03`** | Exclude `pandas` from backend runtime hot paths; use `numpy` directly while keeping `pandas` allowed only for offline dev/analysis tooling. | **IMPLEMENTED & VERIFIED** (enforced via static AST + runtime `sys.modules` guard test; eliminates `Exit 137` OOM). | **APPROVED** |
+| **`OPT-DEC-04`** | Retain official `google-genai` SDK with lazy initialization, server-side API key only, optional deterministic fallback, bounded concurrency, and hard request timeouts. | **IMPLEMENTED & VERIFIED** (`LazyGeminiClientProvider` in `backend/app/ai_engine/runtime.py`; verified zero SDK load at startup and `Exit 0` under 256 MB cap). | **APPROVED** |
+| **`OPT-DEC-05`** | Hybrid hosting fallback (Frontend static Vite SPA on Embarko + Backend on `>=512 MB–1 GB` managed Python host + External Managed PostgreSQL 16 over HTTPS with HTTP polling) activated **ONLY IF** live Embarko TCP egress test fails. | **DOCUMENTED & READY** (not activated; gated on zero-production-credentials test procedure in [POSTGRES_CONNECTIVITY_VALIDATION.md](file:///d:/NETPhantom/docs/deployment/POSTGRES_CONNECTIVITY_VALIDATION.md)). | **CONDITIONALLY APPROVED** |

@@ -4,9 +4,9 @@
 | :--- | :--- |
 | **Document ID** | `NP-DEPLOY-02` |
 | **Milestone** | Phase 3, Milestone 3.4 — Embarko Hosting Constraints Validation |
-| **Version** | `1.0.0` |
+| **Version** | `1.1.0` (Updated with Post-Optimization Empirical Verification) |
 | **Measurement Date** | `2026-12-21` |
-| **Status** | Empirical Profiling Complete — Critical 256 MB OOM Risk Proven (`Exit 137`) |
+| **Status** | Post-Optimization Verified — Hard 256 MB Stress Test Passed (`OPT-DEC-01`–`OPT-DEC-04`) |
 | **Traceability** | `DEC-001`, `ADR-017`, `RSK-001`, `NFR-001`, `NP-ARCH-11` |
 
 ---
@@ -147,3 +147,33 @@ docker run --rm --network netphantom_default --memory=256m --memory-swap=256m `
 ```
 
 All ephemeral probe containers and the temporary `netphantom-mem-probe:3.4` Docker image were deleted immediately after collecting measurements.
+
+---
+
+## 9. Post-Optimization Empirical Verification (`OPT-DEC-01` – `OPT-DEC-04`)
+
+Following stakeholder approval of `OPT-DEC-01` through `OPT-DEC-04` and Additional Memory Safety Requirements, the actual production codebase (`backend/app/db/engine.py`, `backend/app/core/security.py`, `backend/app/services/auth_service.py`, `backend/app/core/memory_monitor.py`, `backend/app/ai_engine/runtime.py`) was re-benchmarked unmodified (zero monkey-patching) under the exact same strict `--memory=256m --memory-swap=256m` zero-swap Linux container cap.
+
+### 9.1 Before vs. After Optimization Comparison
+
+| Metric (Linux `python:3.13-slim`, Hard `256.0 MiB` Zero-Swap Cap) | Original Baseline (Commit `ea3ecf5`) | Post-Optimization Patch (Actual Code) | Measured Improvement |
+| :--- | :---: | :---: | :---: |
+| **Full Stress Test Outcome** *(App + Pool + ML + Official `google-genai` SDK + Post-ML Logins + 20 Concurrent HTTP Reqs)* | **`Exit 137` (OOM Killed)** | **`Exit 0` (PASS — 100% Survived)** | **Eliminated OOM Kill** |
+| **Cold App + Pool Ready `VmHWM` Peak** | `145.24–151.30 MiB` | **`85.38–86.09 MiB`** | **`-59.86` to `-65.21 MiB`** |
+| **Cold App + Pool Ready `cgroup_peak`** | `125.73 MiB` | **`68.62–84.85 MiB`** | **`-40.88` to `-57.11 MiB`** |
+| **Live Uvicorn Single-Worker `cgroup_peak` (Idle + 20 Polls)** | `154.03 MiB` (`60.2%`) | **`93.50–94.16 MiB` (`36.5%–36.8%`)** | **`-59.87` to `-60.53 MiB` (`-39%`)** |
+| **Live Uvicorn Single-Worker `VmHWM`** | `149.21 MiB` | **`93.81–93.98 MiB`** | **`-55.40 MiB` (`-37.1%`)** |
+| **Live Uvicorn Startup to `/health/ready == 200`** | `2,257.7 ms` | **`1,424.5–1,898.9 ms`** | **`-358.8` to `-833.2 ms`** |
+| **Live HTTP Polling Latency (`p50` / `max`)** | `3.32 ms` / `57.87 ms` | **`1.63–1.92 ms` / `11.00–15.26 ms`** | **`~42–51%` lower p50** |
+| **Post-ML 4× Concurrent Operator Logins (`RssAnon` Delta)** | `+64.0 MiB` → OOM Kill (`137`) | **`+18.96 MiB` (`166.03` → `184.99 MiB`)** | **Single glibc arena; zero thread multiplication** |
+| **Post-ML + 4× Logins + 20 Concurrent Reqs Final `RssAnon`** | OOM Killed | **`189.05 MiB` (`66.95 MiB` anon headroom)** | **Fits safely under 256 MB** |
+| **Post-ML + 4× Logins + 20 Concurrent Reqs `cgroup_peak`** *(incl. ~33 MiB reclaimable page cache)* | `>256.0 MiB` (OOM Killed) | **`223.47 MiB` (`32.53 MiB` raw cgroup headroom)** | **Survived full storm cleanly** |
+
+### 9.2 Key Systems-Engineering Finding: Preventing glibc Thread-Arena Duplication
+During initial post-optimization stress testing, offloading Argon2id via generic `asyncio.to_thread()` caused Python's default multi-thread `ThreadPoolExecutor` to execute sequential verifications on distinct worker threads. Linux glibc retained a separate `19 MiB` malloc arena per thread (`+37.91 MiB` `RssAnon`, pushing `cgroup_peak` to `244.04 MiB`).
+
+Pinning serialized Argon2id verification (`auth_max_concurrent_verifications=1`) and serialized ML training (`Semaphore(1)`) onto dedicated single-worker executors (`ThreadPoolExecutor(max_workers=1)`) paired with Linux glibc `malloc_trim(0)` (`trim_process_heap()`) immediately cut post-login `RssAnon` by **`-19.98 MiB`** (`209.04` → `189.05 MiB`) and reduced `cgroup_peak` by **`-20.57 MiB`** (`244.04` → `223.47 MiB`).
+
+### 9.3 Runtime Memory Visibility
+`backend/app/core/memory_monitor.py` (`capture_memory_snapshot()`) is wired into `GET /api/v1/internal/tasks/maintenance` (strictly behind `CRON_SECRET` authentication; never exposed on unauthenticated public routes). Live verification inside the 256 MB Linux container confirmed real-time structured reporting of `vm_rss_mib`, `vm_hwm_mib`, `rss_anon_mib`, `rss_file_mib`, `cgroup_current_mib`, `cgroup_peak_mib`, `cgroup_limit_mib`, and `cgroup_utilization_pct`.
+

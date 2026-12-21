@@ -4,9 +4,9 @@
 | :--- | :--- |
 | **Document ID** | `NP-DEPLOY-04` |
 | **Milestone** | Phase 3, Milestone 3.4 — Embarko Hosting Constraints Validation |
-| **Version** | `1.0.0` |
+| **Version** | `1.1.0` (Updated Post-Optimization Patch) |
 | **Review Date** | `2026-12-21` |
-| **Status** | Architecture Constraint Audit Complete |
+| **Status** | Approved Optimizations Implemented & Verified — Live Embarko Egress Still `UNVERIFIED` |
 | **Traceability** | `DEC-001`, `DEC-002`, `DEC-004`, `ADR-014`, `ADR-017`, `ADR-019`, `RSK-001`–`RSK-010` |
 
 ---
@@ -15,12 +15,12 @@
 
 | Constraint Category | Embarko Hard Constraint | Current Milestone 3.3 / Planned State | Empirical Risk Level | Required Optimization / Mitigation |
 | :--- | :--- | :--- | :---: | :--- |
-| **Container Memory** | **256 MB hard cap** (zero swap, non-raisable, Linux OOM-kill `137`) | Full stack + Argon2id 64 MiB = **OOM Killed (`Exit 137`)** | **CRITICAL** | Either apply 256 MB profile optimizations (`P3`: `201.29 MiB` peak / `P4`: `174.39 MiB` peak) OR deploy API on `>=512 MB` host (Option 2). |
-| **Argon2id Login Spike & Cold Start** | Single 256 MB container shares heap between ML + auth | `memory_cost=65536` (64 MiB) + module-level `_DUMMY_PASSWORD_HASH` spike (`151.30 MiB` startup peak) | **CRITICAL** | Precompute static dummy hash (`-64 MiB` startup spike, `-1.0 s` startup) and tune Argon2id to OWASP 2024 `m=19456` KiB (`19 MiB`, `t=2, p=1`) (`-45 MiB` per-login peak). |
-| **Worker Count** | **Single process only** (`workers=1`) | `backend/main.py` runs 1 Uvicorn worker | **LOW (Aligned)** | Strictly enforce `workers=1` on Embarko. Never run `--workers 2` (2 workers alone require `~190 MiB` before ML). |
-| **ML Execution Concurrency** | Single process, limited free-tier CPU, 256 MB RAM | Planned Phase 6 `IsolationForest` fit (`+75.8 MiB` import + scratch trees) | **HIGH** | Wrap `IsolationForest.fit()` in `asyncio.Semaphore(1)` + bounded `ThreadPoolExecutor(max_workers=1)` so concurrent diagnosis requests serialize fits instead of doubling peak RAM. |
-| **PostgreSQL TLS & URL Parsing** | External managed PG requires TLS (`?sslmode=require`) | `engine.py` passes raw `DATABASE_URL` to `asyncpg` → **`TypeError` crash on `?sslmode=require`** | **HIGH** | Normalize `sslmode`/`channel_binding` query params into `ssl.SSLContext` via `connect_args["ssl"]` and add explicit `timeout=5.0, command_timeout=15.0`. |
-| **Database Pool Sizing** | Free external PG tiers cap connections (Neon/Supabase) + 1 worker | `engine.py` uses `pool_size=5, max_overflow=5` (up to 10 conns), no `pool_recycle` | **MEDIUM** | Tune cloud default to `pool_size=2, max_overflow=3, pool_recycle=300, pool_timeout=10` (+ `statement_cache_size=0` for PgBouncer `:6543`). Saves external PG slots with only `0.77 MiB` difference locally. |
+| **Container Memory** | **256 MB hard cap** (zero swap, non-raisable, Linux OOM-kill `137`) | **MITIGATED**: Optimized code passes hard 256 MB zero-swap stress test (`Exit 0`, `RssAnon = 189.05 MiB`, `cg_peak = 223.47 MiB` incl. reclaimable cache; live Uvicorn `94.16 MiB` peak) | **CONTROLLED** | Keep Pandas excluded from backend hot paths (`OPT-DEC-03`), preserve lazy ML/SDK imports (`OPT-DEC-04`), monitor via `capture_memory_snapshot()`. |
+| **Argon2id Login Spike & Cold Start** | Single 256 MB container shares heap between ML + auth | **RESOLVED (`OPT-DEC-02`)**: OWASP `m=19456` KiB, static `TIMING_EQUALIZER_ARGON2ID_HASH`, dedicated single-thread executor + `malloc_trim(0)` (`-59.9 MiB` live startup peak; `-19.98 MiB` post-ML `RssAnon`) | **RESOLVED** | Keep `AUTH_MAX_CONCURRENT_VERIFICATIONS=1` on 256 MB Embarko (configurable up to `8` on larger hosts). |
+| **Worker Count** | **Single process only** (`workers=1`) | `backend/main.py` runs 1 Uvicorn worker | **LOW (Aligned)** | Strictly enforce `workers=1` on Embarko. Never run `--workers 2` (2 workers alone require `~188 MiB` before ML). |
+| **ML Execution Concurrency** | Single process, limited free-tier CPU, 256 MB RAM | **IMPLEMENTED**: `run_serialized_ml_training()` in `backend/app/ai_engine/runtime.py` enforces `Semaphore(1)` on dedicated 1-thread executor + heap trim | **CONTROLLED** | Wire all Phase 6 `IsolationForest.fit()` calls through `run_serialized_ml_training()`. |
+| **PostgreSQL TLS & URL Parsing** | External managed PG requires TLS (`?sslmode=require`) | **RESOLVED (`OPT-DEC-01`)**: `normalize_postgresql_connection()` strips libpq keys, upgrades `require` to strict verified `TLSv1.2+` `SSLContext`, blocks `disable` in prod | **RESOLVED** | Verified against live disposable `TLSv1.3` PostgreSQL 16 + `pgbouncer=true` (`opt_tls_1`–`3`, `opt_rec_1`–`3`). |
+| **Database Pool Sizing** | Free external PG tiers cap connections (Neon/Supabase) + 1 worker | **RESOLVED (`OPT-DEC-01`)**: `pool_size=2, max_overflow=3, pool_recycle=300, pool_timeout=10, pool_pre_ping=True, timeout=5s, command_timeout=15s` | **RESOLVED** | Verified via unit test and live TLS outage recovery (`19.46 ms` auto-recovery). |
 | **WebSockets & Realtime** | **WebSockets unsupported on Embarko** | `ADR-019`: `http_polling` mode implemented; `/ws/v1/stream` returns `4403` when disabled | **RESOLVED** | Keep `REALTIME_TRANSPORT_MODE=http_polling` on Embarko. Client polls `/api/v1/realtime/poll` at `2,000 ms` active / `5,000 ms` idle; pause when `document.hidden === true`. |
 | **In-Memory Event Ring** | Must stay bounded within 256 MB | `RealtimeEventBus(max_events=500)` (`+0.50 MiB` measured) | **LOW (Safe)** | Retain `max_events=500` (hard ceiling `<=1000`). Add per-channel payload byte guard (`<=8 KiB`/event) so ring can never exceed `~4 MiB` worst-case. |
 | **Background Maintenance** | No `APScheduler` / in-process timers | `embarko.json` schedules `GET /api/v1/internal/tasks/maintenance` every 10 min (`CRON_SECRET`) | **RESOLVED** | Keep `RUN_LOCAL_BACKGROUND_TASKS=false` on Embarko; use `step_to_now()` (`<=10` ticks/read) for deterministic simulation progression (`ADR-014`). |
@@ -61,7 +61,7 @@ Per `ADR-017`, in-memory anomaly feature windows remain strictly bounded:
 
 | Risk ID | Updated Empirical Assessment | Status |
 | :--- | :--- | :---: |
-| **`RSK-001` (Embarko 256 MB RAM & External DB)** | **CONFIRMED CRITICAL**: Unoptimized full stack empirically OOM-kills (`Exit 137`) at `>256 MiB`. Mitigable via `P3`/`P4` optimizations (`54.7–81.6 MiB` headroom) OR Option 2 split API host (`>=512 MB`). External Postgres TCP egress remains `UNVERIFIED`. | **Escalated for Decision** |
-| **`RSK-002` (WebSockets Blocked on Embarko)** | **MITIGATED**: `ADR-019` `http_polling` verified at `p50 = 3.32 ms` in live 256 MB Uvicorn container with zero WS retry overhead. | **Controlled** |
-| **`RSK-015` *(New)* (`asyncpg` `?sslmode=require` Crash)** | **CONFIRMED HIGH**: Managed Postgres connection strings with `?sslmode=require` raise `TypeError` in `asyncpg 0.32.0` unless translated into `ssl.SSLContext` inside `engine.py`. | **Action Required (Pre-Cloud)** |
-| **`RSK-016` *(New)* (Concurrent IsolationForest Fits)** | **MEDIUM**: Two simultaneous `IsolationForest.fit()` calls could briefly overlap scratch arrays inside 256 MB. Mitigate via `asyncio.Semaphore(1)` serialization in Phase 6. | **Planned (Phase 6)** |
+| **`RSK-001` (Embarko 256 MB RAM & External DB)** | **PARTIALLY MITIGATED**: 256 MB memory pressure mitigated and verified (`Exit 0`, `RssAnon = 189.05 MiB`, `cg_peak = 223.47 MiB`). Live Embarko external PostgreSQL TCP `5432`/`6543` egress remains **`UNVERIFIED`** (fallback `OPT-DEC-05` conditionally approved). | **Active (`UNVERIFIED` Egress Gate)** |
+| **`RSK-002` (WebSockets Blocked on Embarko)** | **MITIGATED**: `ADR-019` `http_polling` verified at `p50 = 1.63–1.92 ms` in live optimized 256 MB Uvicorn container with zero WS retry overhead. | **Controlled** |
+| **`RSK-015` (`asyncpg` `?sslmode=require` Crash)** | **RESOLVED (`OPT-DEC-01`)**: `normalize_postgresql_connection()` verified against live `TLSv1.3` PostgreSQL 16 + `pgbouncer=true` + strict untrusted-cert rejection. | **Resolved & Verified** |
+| **`RSK-016` (Concurrent IsolationForest Fits & Auth Arenas)** | **MITIGATED**: Serialized via `Semaphore(1)` on dedicated 1-thread executors + Linux `malloc_trim(0)` (`run_serialized_ml_training`, `verify_password_bounded`). | **Controlled** |

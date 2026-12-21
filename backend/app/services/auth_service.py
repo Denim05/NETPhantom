@@ -11,14 +11,15 @@ from app.core.config import Settings
 from app.core.errors import AuthenticationError, AuthorizationError, RateLimitExceededError
 from app.core.middleware import SlidingWindowRateLimiter
 from app.core.rbac import ActorPrincipal
-from app.core.security import create_access_token, hash_password, verify_password
+from app.core.security import (
+    TIMING_EQUALIZER_ARGON2ID_HASH,
+    create_access_token,
+    verify_password_bounded,
+)
 from app.models.enums import AuditActorType
 from app.repositories.audit_repo import AuditRepository
 from app.repositories.user_repo import UserRepository
 from app.schemas.auth import AuthSessionResponse, SessionPermissions
-
-# Pre-computed dummy Argon2id hash to equalize timing when email does not exist
-_DUMMY_PASSWORD_HASH = hash_password("dummy-timing-equalizer-value")
 
 login_rate_limiter = SlidingWindowRateLimiter(max_requests=10, window_seconds=60)
 demo_rate_limiter = SlidingWindowRateLimiter(max_requests=20, window_seconds=60)
@@ -72,10 +73,15 @@ class AuthService:
         if not allowed:
             raise RateLimitExceededError(retry_after_seconds=retry_after)
 
+        max_auth_concurrency = self._settings.auth_max_concurrent_verifications
         user = await self._users.get_by_email(email)
         if user is None:
-            # Equalize verification time without leaking account existence
-            verify_password(password, _DUMMY_PASSWORD_HASH)
+            # Equalize verification time without leaking account existence (bounded Argon2id)
+            await verify_password_bounded(
+                password,
+                TIMING_EQUALIZER_ARGON2ID_HASH,
+                max_concurrent=max_auth_concurrency,
+            )
             await self._audit.record(
                 actor_type=AuditActorType.USER,
                 actor_id="anonymous",
@@ -87,7 +93,12 @@ class AuthService:
             await self._session.commit()
             raise AuthenticationError("Invalid email or password.")
 
-        if not user.is_active or not verify_password(password, user.password_hash):
+        password_valid = await verify_password_bounded(
+            password,
+            user.password_hash,
+            max_concurrent=max_auth_concurrency,
+        )
+        if not user.is_active or not password_valid:
             await self._audit.record(
                 actor_type=AuditActorType.USER,
                 actor_id=str(user.id),

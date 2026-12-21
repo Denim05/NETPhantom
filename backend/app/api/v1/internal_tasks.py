@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, cast
 
@@ -11,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.core.errors import AuthenticationError
+from app.core.memory_monitor import capture_memory_snapshot
 from app.core.security import verify_cron_secret
 from app.db.session import get_db_session
 from app.models.agent import AgentRegistration
@@ -18,6 +20,7 @@ from app.models.enums import AgentStatus, DataSourceType, SessionStatus
 from app.models.telemetry import MonitoringSession, NetworkMetric
 
 router = APIRouter(prefix="/internal/tasks", tags=["internal-tasks"])
+logger = logging.getLogger("netphantom.maintenance")
 
 
 def _rowcount(result: Result[Any]) -> int:
@@ -81,6 +84,20 @@ async def run_maintenance(
     )
     await session.commit()
 
+    memory_snapshot = capture_memory_snapshot()
+    logger.info(
+        "maintenance_completed",
+        extra={
+            "context": {
+                "agents_marked_offline": _rowcount(stale_agents_res),
+                "simulations_auto_paused": _rowcount(paused_sims_res),
+                "pruned_real_metrics": _rowcount(pruned_real_res),
+                "pruned_sim_metrics": _rowcount(pruned_sim_res),
+                "memory_snapshot": memory_snapshot,
+            }
+        },
+    )
+
     return {
         "status": "ok",
         "executed_at": now.isoformat().replace("+00:00", "Z"),
@@ -88,4 +105,5 @@ async def run_maintenance(
         "simulations_auto_paused": _rowcount(paused_sims_res),
         "pruned_real_metrics": _rowcount(pruned_real_res),
         "pruned_sim_metrics": _rowcount(pruned_sim_res),
+        "memory_snapshot": memory_snapshot,
     }
