@@ -14,6 +14,7 @@ from netphantom_agent import __version__
 from netphantom_agent.config import AgentConfig
 from netphantom_agent.errors import AgentEnvironmentError, AgentLifecycleError
 from netphantom_agent.logging import configure_agent_logging
+from netphantom_agent.metrics import SystemMetricsCollector, SystemMetricsSnapshot
 from netphantom_agent.platform import (
     HostEnvironmentInfo,
     PlatformNetworkAdapter,
@@ -21,6 +22,7 @@ from netphantom_agent.platform import (
 )
 
 ShutdownHook = Callable[[], Awaitable[None] | None]
+SnapshotCallback = Callable[[SystemMetricsSnapshot], Awaitable[None] | None]
 
 
 class AgentState(StrEnum):
@@ -52,14 +54,23 @@ class AgentLifecycleManager:
         *,
         adapter: PlatformNetworkAdapter | None = None,
         logger: logging.Logger | None = None,
+        metrics_collector: SystemMetricsCollector | None = None,
+        on_snapshot: SnapshotCallback | None = None,
     ) -> None:
         self._config = config
         self._adapter = adapter
         self._logger = logger
+        self._metrics_collector = metrics_collector
+        self._on_snapshot = on_snapshot
         self._state: AgentState = AgentState.CREATED
         self._environment: HostEnvironmentInfo | None = None
         self._shutdown_event: asyncio.Event | None = None
         self._shutdown_hooks: list[ShutdownHook] = []
+        self._samples_collected: int = 0
+
+    @property
+    def samples_collected(self) -> int:
+        return self._samples_collected
 
     @property
     def state(self) -> AgentState:
@@ -178,6 +189,66 @@ class AgentLifecycleManager:
             except (ValueError, OSError):
                 continue
 
+    async def _run_metrics_loop(
+        self,
+        event: asyncio.Event,
+        *,
+        max_runtime_seconds: float | None,
+    ) -> None:
+        assert self._metrics_collector is not None
+        loop = asyncio.get_running_loop()
+        deadline = (
+            loop.time() + max_runtime_seconds if max_runtime_seconds is not None else None
+        )
+
+        await asyncio.to_thread(self._metrics_collector.prime)
+
+        while not event.is_set():
+            wait_seconds = float(self._config.interval_seconds)
+            if deadline is not None:
+                remaining = deadline - loop.time()
+                if remaining <= 0.0:
+                    self.logger.info(
+                        "Bounded runtime window elapsed; initiating graceful shutdown",
+                        extra={"max_runtime_seconds": max_runtime_seconds},
+                    )
+                    break
+                wait_seconds = min(wait_seconds, remaining)
+
+            try:
+                await asyncio.wait_for(event.wait(), timeout=wait_seconds)
+                break
+            except TimeoutError:
+                pass
+
+            if deadline is not None and loop.time() >= deadline:
+                # Collect final sample only if runtime did not expire before the interval tick
+                if wait_seconds < float(self._config.interval_seconds):
+                    self.logger.info(
+                        "Bounded runtime window elapsed; initiating graceful shutdown",
+                        extra={"max_runtime_seconds": max_runtime_seconds},
+                    )
+                    break
+
+            snapshot = await self._metrics_collector.collect_async()
+            self._samples_collected += 1
+            self.logger.info(
+                "System metrics snapshot collected",
+                extra={
+                    "source_type": snapshot.source_type,
+                    "sample_no": self._samples_collected,
+                    "cpu_overall_pct": snapshot.cpu.overall_percent,
+                    "memory_utilization_pct": snapshot.memory.utilization_pct,
+                    "disk_count": len(snapshot.disks),
+                    "interface_count": len(snapshot.interfaces),
+                    "warning_count": len(snapshot.warnings),
+                },
+            )
+            if self._on_snapshot is not None:
+                cb_result = self._on_snapshot(snapshot)
+                if cb_result is not None:
+                    await cb_result
+
     async def run(
         self,
         *,
@@ -185,7 +256,7 @@ class AgentLifecycleManager:
         max_runtime_seconds: float | None = None,
         install_signals: bool = True,
     ) -> None:
-        """Execute the Milestone 4.1 core lifecycle loop until signaled or timeout elapses."""
+        """Execute the agent lifecycle loop until signaled or bounded timeout elapses."""
         if self._state == AgentState.CREATED:
             self.initialize()
         if self._state != AgentState.READY:
@@ -202,16 +273,19 @@ class AgentLifecycleManager:
 
         self._transition(AgentState.RUNNING)
         self.logger.info(
-            "Agent core lifecycle running (Milestone 4.1 — zero probes or inbound listeners)",
+            "Agent lifecycle running (outbound-only, zero inbound listeners)",
             extra={
                 "agent_id": self._config.agent_id,
                 "server_url": self._config.server_url,
                 "interval_seconds": self._config.interval_seconds,
+                "metrics_collection_enabled": self._metrics_collector is not None,
             },
         )
 
         try:
-            if max_runtime_seconds is not None:
+            if self._metrics_collector is not None:
+                await self._run_metrics_loop(event, max_runtime_seconds=max_runtime_seconds)
+            elif max_runtime_seconds is not None:
                 try:
                     await asyncio.wait_for(event.wait(), timeout=max_runtime_seconds)
                 except TimeoutError:

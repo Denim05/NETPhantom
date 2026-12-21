@@ -12,9 +12,10 @@ from typing import Any, TextIO
 
 from netphantom_agent import __version__
 from netphantom_agent.config import load_agent_config
-from netphantom_agent.errors import AgentError, ExitCode
+from netphantom_agent.errors import AgentConfigError, AgentError, ExitCode
 from netphantom_agent.lifecycle import AgentLifecycleManager
 from netphantom_agent.logging import configure_agent_logging
+from netphantom_agent.metrics import SystemMetricsCollector
 from netphantom_agent.platform import PlatformNetworkAdapter
 
 
@@ -88,6 +89,18 @@ def build_argument_parser() -> argparse.ArgumentParser:
         help="Run full startup validation and immediate graceful shutdown test without looping.",
     )
     parser.add_argument(
+        "--collect-samples",
+        type=int,
+        default=None,
+        help="Collect N local OS metric snapshots (1-20), print JSON to stdout, and exit.",
+    )
+    parser.add_argument(
+        "--sample-delay-seconds",
+        type=float,
+        default=1.0,
+        help="Delay in seconds between snapshots when --collect-samples > 1 (default 1.0).",
+    )
+    parser.add_argument(
         "--max-runtime-seconds",
         type=float,
         default=None,
@@ -145,7 +158,13 @@ def main(
             secrets=(config.agent_token.get_secret_value(),),
             stream=err,
         )
-        manager = AgentLifecycleManager(config, adapter=adapter, logger=logger)
+        collector = SystemMetricsCollector(agent_id=config.agent_id, logger=logger)
+        manager = AgentLifecycleManager(
+            config,
+            adapter=adapter,
+            logger=logger,
+            metrics_collector=collector,
+        )
         env_info = manager.initialize()
 
         if args.check_env:
@@ -156,6 +175,25 @@ def main(
                 "environment": env_info.to_dict(),
             }
             out.write(json.dumps(summary, indent=2) + "\n")
+            return int(ExitCode.OK)
+
+        if args.collect_samples is not None:
+            if not (1 <= args.collect_samples <= 20):
+                raise AgentConfigError("--collect-samples must be between 1 and 20.")
+            if args.sample_delay_seconds < 0.0 or args.sample_delay_seconds > 60.0:
+                raise AgentConfigError("--sample-delay-seconds must be between 0 and 60.")
+
+            async def _collect_n() -> list[dict[str, Any]]:
+                collected: list[dict[str, Any]] = []
+                for idx in range(args.collect_samples):
+                    snap = await collector.collect_async()
+                    collected.append(snap.model_dump(mode="json"))
+                    if idx + 1 < args.collect_samples and args.sample_delay_seconds > 0:
+                        await asyncio.sleep(args.sample_delay_seconds)
+                return collected
+
+            samples = asyncio.run(_collect_n())
+            out.write(json.dumps({"samples": samples}, indent=2) + "\n")
             return int(ExitCode.OK)
 
         if args.dry_run:
