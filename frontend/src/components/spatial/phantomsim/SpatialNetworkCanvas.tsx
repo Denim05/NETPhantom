@@ -7,10 +7,11 @@ import type {
   SpatialCameraPresetId,
 } from "@/stores/phantomsim-store";
 import {
-  computeSpatialNodePositions,
+  computeEditableSpatialPositions,
   findLinkStatus,
   resolveConnectionHealthState,
   resolveNodeVisualState,
+  type Vec3,
 } from "./layout";
 
 const LazyPhantomSimScene = React.lazy(() => import("./PhantomSimScene"));
@@ -52,10 +53,16 @@ export interface SpatialNetworkCanvasProps {
   cameraResetNonce: number;
   cameraFitNonce: number;
   viewMode: PhantomSimViewMode;
+  editMode?: boolean;
+  draggingNodeKey?: string | null;
+  showCoreLabelsOnly?: boolean;
   onSelectNode: (nodeId: string, nodeKey: string) => void;
   onSelectLink: (linkId: string, linkKey: string) => void;
   onClearSelection: () => void;
   onHoverChange: (key: string | null) => void;
+  onDragStartNode?: (nodeId: string, nodeKey: string) => void;
+  onDragMoveNode?: (nodeKey: string, worldPos: Vec3) => void;
+  onDragEndNode?: () => void;
   onRenderEngineChange?: (engine: "3d" | "2d" | "static") => void;
   className?: string;
 }
@@ -80,8 +87,12 @@ function AccessibleTopology2DFallback({
   onSelectLink: (linkId: string, linkKey: string) => void;
 }) {
   const positions = React.useMemo(
-    () => computeSpatialNodePositions(network.nodes),
-    [network.nodes],
+    () =>
+      computeEditableSpatialPositions(
+        network.nodes,
+        Boolean(network.canvas_viewport?.spatial_layout_v1),
+      ),
+    [network.nodes, network.canvas_viewport],
   );
 
   // Project 3D studio (x, z) cleanly into an SVG 800x460 viewport
@@ -260,10 +271,16 @@ export function SpatialNetworkCanvas({
   cameraResetNonce,
   cameraFitNonce,
   viewMode,
+  editMode = false,
+  draggingNodeKey = null,
+  showCoreLabelsOnly = false,
   onSelectNode,
   onSelectLink,
   onClearSelection,
   onHoverChange,
+  onDragStartNode,
+  onDragMoveNode,
+  onDragEndNode,
   onRenderEngineChange,
   className,
 }: SpatialNetworkCanvasProps) {
@@ -354,10 +371,16 @@ export function SpatialNetworkCanvas({
                 cameraResetNonce={cameraResetNonce}
                 cameraFitNonce={cameraFitNonce}
                 reducedMotion={reducedMotion}
+                editMode={editMode}
+                draggingNodeKey={draggingNodeKey}
+                showCoreLabelsOnly={showCoreLabelsOnly}
                 onSelectNode={onSelectNode}
                 onSelectLink={onSelectLink}
                 onClearSelection={onClearSelection}
                 onHoverChange={onHoverChange}
+                onDragStartNode={onDragStartNode}
+                onDragMoveNode={onDragMoveNode}
+                onDragEndNode={onDragEndNode}
                 onContextLost={() => setContextLost(true)}
               />
             </div>

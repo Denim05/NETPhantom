@@ -1,4 +1,4 @@
-import { Compass, Focus, Layers, RotateCcw } from "lucide-react";
+import { Compass, Focus, Layers, RotateCcw, Tag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import type { PhantomSimViewMode, SpatialCameraPresetId } from "@/stores/phantomsim-store";
@@ -19,6 +19,8 @@ export interface NetworkTelemetryOverlayProps {
   renderEngine: "3d" | "2d" | "static";
   nodeCount: number;
   linkCount: number;
+  showCoreLabelsOnly?: boolean;
+  onToggleCoreLabelsOnly?: () => void;
   onSelectPreset: (preset: SpatialCameraPresetId) => void;
   onResetCamera: () => void;
   onFitNetwork: () => void;
@@ -36,6 +38,8 @@ export function NetworkTelemetryOverlay({
   renderEngine,
   nodeCount,
   linkCount,
+  showCoreLabelsOnly = false,
+  onToggleCoreLabelsOnly,
   onSelectPreset,
   onResetCamera,
   onFitNetwork,
@@ -81,6 +85,19 @@ export function NetworkTelemetryOverlay({
         <span className="hidden font-mono-tech text-[10px] text-[#64748b] xl:inline">
           {nodeCount} nodes · {linkCount} links · {renderEngine.toUpperCase()}
         </span>
+        {onToggleCoreLabelsOnly && (
+          <Button
+            variant={showCoreLabelsOnly ? "violet-action" : "secondary"}
+            size="sm"
+            onClick={onToggleCoreLabelsOnly}
+            disabled={viewMode !== "spatial_3d"}
+            title="Show only gateway & core router nameplates for dense topologies"
+            className="h-7 px-2 text-[11px]"
+          >
+            <Tag className="h-3 w-3" aria-hidden="true" />
+            Core Labels
+          </Button>
+        )}
         <Button
           variant="secondary"
           size="sm"

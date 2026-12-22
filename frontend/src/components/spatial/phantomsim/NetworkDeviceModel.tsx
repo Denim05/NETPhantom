@@ -13,11 +13,14 @@ export interface NetworkDeviceModelProps {
   sessionActive: boolean;
   isSelected: boolean;
   isHovered: boolean;
+  isDragging?: boolean;
+  editMode?: boolean;
   showLabel: boolean;
   materials: NetPhantomPbrMaterials;
   reducedMotion: boolean;
   onSelect: (nodeId: string, nodeKey: string) => void;
   onHoverChange: (nodeKey: string | null) => void;
+  onDragStart?: (nodeId: string, nodeKey: string) => void;
 }
 
 function SchematicExternalBeacon({
@@ -67,11 +70,14 @@ export const NetworkDeviceModel = React.memo(function NetworkDeviceModel({
   sessionActive,
   isSelected,
   isHovered,
+  isDragging = false,
+  editMode = false,
   showLabel,
   materials,
   reducedMotion,
   onSelect,
   onHoverChange,
+  onDragStart,
 }: NetworkDeviceModelProps) {
   const resolved = React.useMemo(() => resolveHardwareModelForNode(node), [node]);
   const visualState = resolveNodeVisualState(metric, sessionActive);
@@ -84,13 +90,22 @@ export const NetworkDeviceModel = React.memo(function NetworkDeviceModel({
     [node.id, node.node_key, onSelect],
   );
 
+  const handlePointerDown = React.useCallback(
+    (e: ThreeEvent<PointerEvent>) => {
+      if (!editMode || !onDragStart) return;
+      e.stopPropagation();
+      onDragStart(node.id, node.node_key);
+    },
+    [editMode, node.id, node.node_key, onDragStart],
+  );
+
   const handlePointerOver = React.useCallback(
     (e: ThreeEvent<PointerEvent>) => {
       e.stopPropagation();
-      document.body.style.cursor = "pointer";
+      document.body.style.cursor = editMode ? "grab" : "pointer";
       onHoverChange(node.node_key);
     },
-    [node.node_key, onHoverChange],
+    [editMode, node.node_key, onHoverChange],
   );
 
   const handlePointerOut = React.useCallback(
@@ -102,30 +117,33 @@ export const NetworkDeviceModel = React.memo(function NetworkDeviceModel({
     [onHoverChange],
   );
 
-  const ringColor = isSelected
-    ? "#a78bfa"
-    : isHovered
-      ? "#60a5fa"
-      : visualState === "REVOKED"
-        ? "#ef4444"
-        : visualState === "DEGRADED"
-          ? "#f59e0b"
-          : visualState === "ONLINE"
-            ? "#10b981"
-            : "#334155";
+  const ringColor = isDragging
+    ? "#38bdf8"
+    : isSelected
+      ? "#a78bfa"
+      : isHovered
+        ? "#60a5fa"
+        : visualState === "REVOKED"
+          ? "#ef4444"
+          : visualState === "DEGRADED"
+            ? "#f59e0b"
+            : visualState === "ONLINE"
+              ? "#10b981"
+              : "#334155";
 
-  const ringOpacity = isSelected ? 0.92 : isHovered ? 0.72 : 0.36;
+  const ringOpacity = isDragging ? 0.98 : isSelected ? 0.92 : isHovered ? 0.72 : 0.36;
 
   return (
     <group
       position={position}
       onClick={handleClick}
+      onPointerDown={handlePointerDown}
       onPointerOver={handlePointerOver}
       onPointerOut={handlePointerOut}
     >
       {/* Grounded hardware plinth / focus ring */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, 0]}>
-        <ringGeometry args={[1.05, isSelected ? 1.24 : 1.16, 40]} />
+        <ringGeometry args={[1.05, isDragging ? 1.32 : isSelected ? 1.24 : 1.16, 40]} />
         <meshBasicMaterial color={ringColor} transparent opacity={ringOpacity} />
       </mesh>
 

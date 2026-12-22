@@ -51,6 +51,44 @@ export function OverviewPage() {
     staleTime: 10_000,
   });
 
+  const simNetworksQuery = useQuery({
+    queryKey: ["sim", "networks", "overview"],
+    queryFn: () => api.listSimNetworks({ limit: 50, offset: 0 }),
+    staleTime: 15_000,
+  });
+
+  const simSessionsQuery = useQuery({
+    queryKey: ["sim", "sessions", "overview"],
+    queryFn: () => api.listSimSessions({ limit: 20, offset: 0 }),
+    staleTime: 10_000,
+  });
+
+  const simSeriesQuery = useQuery({
+    queryKey: ["telemetry", "series", "SIMULATED_ENGINE", timeWindow],
+    queryFn: ({ signal }) =>
+      api.getTelemetrySeries(
+        { source_type: "SIMULATED_ENGINE", window: timeWindow, limit: 60 },
+        signal,
+      ),
+    staleTime: 10_000,
+  });
+
+  const simChartData = React.useMemo(() => {
+    const items = simSeriesQuery.data?.items ?? [];
+    return items.map((pt) => ({
+      timestamp: new Date(pt.recorded_at).toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      }),
+      primary: pt.latency_avg_ms,
+      secondary: pt.jitter_ms,
+    }));
+  }, [simSeriesQuery.data]);
+
+  const latestSimSession = simSessionsQuery.data?.items?.[0] ?? null;
+  const availableSimNetworksCount = simNetworksQuery.data?.total ?? 0;
+
   const isDemo = session?.session_mode === "DEMO_SANDBOX";
   const showReal = environmentScope === "split" || environmentScope === "real";
   const showSimulated = environmentScope === "split" || environmentScope === "simulated";
@@ -348,16 +386,22 @@ export function OverviewPage() {
                     id: "sim-nodes",
                     label: "Virtual Nodes",
                     value: String(overviewQuery.data.simulated.virtual_nodes),
-                    sublabel: `${overviewQuery.data.simulated.active_sessions} active sessions`,
+                    sublabel: `${availableSimNetworksCount} networks · ${overviewQuery.data.simulated.active_sessions} active sessions`,
                     tone: "default",
                   },
                   {
                     id: "sim-incidents",
-                    label: "Active Incidents",
-                    value: String(overviewQuery.data.simulated.active_incidents),
-                    sublabel: "Simulated provenance",
+                    label: "Latest Session",
+                    value: latestSimSession ? latestSimSession.status : "IDLE",
+                    sublabel: latestSimSession
+                      ? `Tick ${latestSimSession.current_tick} · ${formatRelativeTime(latestSimSession.last_activity_at)}`
+                      : `${overviewQuery.data.simulated.active_incidents} active incidents`,
                     tone:
-                      overviewQuery.data.simulated.active_incidents > 0 ? "degraded" : "default",
+                      latestSimSession?.status === "RUNNING"
+                        ? "default"
+                        : overviewQuery.data.simulated.active_incidents > 0
+                          ? "degraded"
+                          : "muted",
                   },
                 ]}
               />
@@ -365,20 +409,20 @@ export function OverviewPage() {
               <PanelBody>
                 <TelemetryChartFrame
                   title="Simulated Network Performance Trend"
-                  subtitle={`Last ${timeWindow} · 1s deterministic tick · Virtual Lab`}
+                  subtitle={`Last ${timeWindow} · 1s deterministic tick · Virtual Lab (${simChartData.length} samples)`}
                   unit="ms"
                   source="SIMULATED_ENGINE"
                   primaryLabel="Simulated RTT"
                   secondaryLabel="Jitter"
-                  data={[]}
+                  data={simChartData}
                   height={isSplit ? 210 : 260}
-                  emptyTitle="No Active Simulation Running"
-                  emptyDescription={`${overviewQuery.data.simulated.notice} Deterministic NetworkX simulation execution and fault injection arrive in Phase 5.`}
+                  emptyTitle="No Persisted Simulation Telemetry in Window"
+                  emptyDescription={`${overviewQuery.data.simulated.notice} Start a session in PhantomSim to stream deterministic SIMULATED_ENGINE telemetry.`}
                   emptyAction={
                     <Button variant="violet-action" size="sm" asChild>
                       <Link to="/sim">
                         <Network className="h-3.5 w-3.5" aria-hidden="true" />
-                        Inspect PhantomSim Workbench
+                        Open PhantomSim Workbench
                       </Link>
                     </Button>
                   }

@@ -299,3 +299,152 @@ export function findLinkStatus(
       (s.source_node_key === link.target_node_key && s.target_node_key === link.source_node_key),
   );
 }
+
+// ---------------------------------------------------------------------------
+// Milestone 5.4 — Spatial Editing, Collision Guard & Persisted Coordinate Mapping
+// ---------------------------------------------------------------------------
+
+export const MIN_NODE_SPACING_WORLD = 2.4;
+export const MAX_STUDIO_EXTENT = 18;
+export const WORLD_TO_PERSISTED_SCALE = 40;
+
+/**
+ * Clamp a dragged or nudged world (x, z) coordinate within studio bounds and enforce
+ * a minimum-distance collision guard against all other devices on the floor.
+ */
+export function enforceMinNodeSpacing(
+  candidate: Vec3,
+  otherPositions: Vec3[],
+  minSpacing: number = MIN_NODE_SPACING_WORLD,
+): Vec3 {
+  let x = Math.max(-MAX_STUDIO_EXTENT, Math.min(MAX_STUDIO_EXTENT, candidate[0]));
+  let z = Math.max(-MAX_STUDIO_EXTENT, Math.min(MAX_STUDIO_EXTENT, candidate[2]));
+
+  // Iterative relaxation (max 6 passes) resolves multi-node cluster overlaps deterministically
+  for (let pass = 0; pass < 6; pass++) {
+    let pushed = false;
+    for (const [ox, , oz] of otherPositions) {
+      const dx = x - ox;
+      const dz = z - oz;
+      const dist = Math.hypot(dx, dz);
+      if (dist < minSpacing) {
+        const angle = dist > 1e-4 ? Math.atan2(dz, dx) : (pass * Math.PI) / 3;
+        const pushDist = minSpacing - dist + 0.05;
+        x += Math.cos(angle) * pushDist;
+        z += Math.sin(angle) * pushDist;
+        x = Math.max(-MAX_STUDIO_EXTENT, Math.min(MAX_STUDIO_EXTENT, x));
+        z = Math.max(-MAX_STUDIO_EXTENT, Math.min(MAX_STUDIO_EXTENT, z));
+        pushed = true;
+      }
+    }
+    if (!pushed) break;
+  }
+
+  return [Number(x.toFixed(3)), 0, Number(z.toFixed(3))];
+}
+
+/**
+ * Deterministically find a non-overlapping studio floor position for a newly added node.
+ */
+export function findDeterministicPlacement(existingPositions: Vec3[]): Vec3 {
+  if (existingPositions.length === 0) return [0, 0, 0];
+  for (let ring = 1; ring <= 8; ring++) {
+    const r = ring * 3.0;
+    const steps = ring * 6;
+    for (let i = 0; i < steps; i++) {
+      const theta = (i / steps) * Math.PI * 2;
+      const cand: Vec3 = [Number((Math.cos(theta) * r).toFixed(3)), 0, Number((Math.sin(theta) * r).toFixed(3))];
+      const collides = existingPositions.some(
+        ([ox, , oz]) => Math.hypot(cand[0] - ox, cand[2] - oz) < MIN_NODE_SPACING_WORLD,
+      );
+      if (!collides) return cand;
+    }
+  }
+  return enforceMinNodeSpacing([0, 0, 0], existingPositions);
+}
+
+/**
+ * Convert world studio (x, z) back into persisted PostgreSQL (pos_x, pos_y) coordinates.
+ * Inverse of linear studio projection so saved positions restore cleanly across reloads.
+ */
+export function worldToPersistedCoords(world: Vec3): { pos_x: number; pos_y: number } {
+  return {
+    pos_x: Number((world[0] * WORLD_TO_PERSISTED_SCALE).toFixed(2)),
+    pos_y: Number((world[2] * WORLD_TO_PERSISTED_SCALE).toFixed(2)),
+  };
+}
+
+/**
+ * Direct persisted-to-world projection used when a custom topology has explicit saved coordinates.
+ */
+export function computeEditableSpatialPositions(
+  nodes: SimulationNodeResponse[],
+  hasCustomSavedLayout: boolean,
+): Record<string, Vec3> {
+  if (!hasCustomSavedLayout) {
+    return computeSpatialNodePositions(nodes);
+  }
+  const out: Record<string, Vec3> = {};
+  for (const n of nodes) {
+    out[n.node_key] = [
+      Number((n.pos_x / WORLD_TO_PERSISTED_SCALE).toFixed(3)),
+      0,
+      Number((n.pos_y / WORLD_TO_PERSISTED_SCALE).toFixed(3)),
+    ];
+  }
+  return out;
+}
+
+export interface DraftValidationResult {
+  valid: boolean;
+  errors: string[];
+}
+
+/**
+ * Client-side pre-save validator mirroring backend topology limits (<=50 nodes, <=100 links).
+ * Backend validation remains authoritative on PUT /api/v1/simulations/networks/{id}.
+ */
+export function validateDraftTopology(
+  nodes: SimulationNodeResponse[],
+  links: SimulationLinkResponse[],
+): DraftValidationResult {
+  const errors: string[] = [];
+  if (nodes.length < 1) errors.push("Topology must contain at least 1 device.");
+  if (nodes.length > 50) errors.push(`Maximum 50 devices allowed (currently ${nodes.length}).`);
+  if (links.length > 100) errors.push(`Maximum 100 connections allowed (currently ${links.length}).`);
+
+  const keys = new Set<string>();
+  for (const n of nodes) {
+    if (!n.node_key.trim()) errors.push("Device key cannot be empty.");
+    if (keys.has(n.node_key)) errors.push(`Duplicate device key: ${n.node_key}`);
+    keys.add(n.node_key);
+    if (!n.label.trim()) errors.push(`Device ${n.node_key} requires a label.`);
+    if (!n.ip_label.trim()) errors.push(`Device ${n.node_key} requires an IP label.`);
+    if (n.base_latency_ms < 0 || n.base_latency_ms > 5000) {
+      errors.push(`Device ${n.node_key} base latency must be 0–5000 ms.`);
+    }
+  }
+
+  for (const l of links) {
+    if (!keys.has(l.source_node_key) || !keys.has(l.target_node_key)) {
+      errors.push(`Link ${l.link_key} references a missing device.`);
+    }
+    if (l.source_node_key === l.target_node_key) {
+      errors.push(`Link ${l.link_key} cannot connect a device to itself.`);
+    }
+    if (l.bandwidth_mbps <= 0 || l.bandwidth_mbps > 1_000_000) {
+      errors.push(`Link ${l.link_key} bandwidth must be > 0 Mbps.`);
+    }
+    if (l.base_latency_ms < 0 || l.base_latency_ms > 5000) {
+      errors.push(`Link ${l.link_key} latency must be 0–5000 ms.`);
+    }
+    if (l.base_jitter_ms < 0 || l.base_jitter_ms > 2000) {
+      errors.push(`Link ${l.link_key} jitter must be 0–2000 ms.`);
+    }
+    if (l.base_packet_loss_pct < 0 || l.base_packet_loss_pct > 100) {
+      errors.push(`Link ${l.link_key} packet loss must be 0–100%.`);
+    }
+  }
+
+  return { valid: errors.length === 0, errors };
+}

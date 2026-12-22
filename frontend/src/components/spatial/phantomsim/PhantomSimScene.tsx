@@ -10,8 +10,9 @@ import type { SelectedEntity, SpatialCameraPresetId } from "@/stores/phantomsim-
 import { DeviceSelectionController } from "./DeviceSelectionController";
 import {
   computeCameraPresetPose,
-  computeSpatialNodePositions,
+  computeEditableSpatialPositions,
   findLinkStatus,
+  type Vec3,
 } from "./layout";
 import { NetworkConnection } from "./NetworkConnection";
 import { NetworkDeviceModel } from "./NetworkDeviceModel";
@@ -28,10 +29,16 @@ export interface PhantomSimSceneProps {
   cameraResetNonce: number;
   cameraFitNonce: number;
   reducedMotion: boolean;
+  editMode?: boolean;
+  draggingNodeKey?: string | null;
+  showCoreLabelsOnly?: boolean;
   onSelectNode: (nodeId: string, nodeKey: string) => void;
   onSelectLink: (linkId: string, linkKey: string) => void;
   onClearSelection: () => void;
   onHoverChange: (key: string | null) => void;
+  onDragStartNode?: (nodeId: string, nodeKey: string) => void;
+  onDragMoveNode?: (nodeKey: string, worldPos: Vec3) => void;
+  onDragEndNode?: () => void;
   onContextLost?: () => void;
 }
 
@@ -49,10 +56,16 @@ export default function PhantomSimScene({
   cameraResetNonce,
   cameraFitNonce,
   reducedMotion,
+  editMode = false,
+  draggingNodeKey = null,
+  showCoreLabelsOnly = false,
   onSelectNode,
   onSelectLink,
   onClearSelection,
   onHoverChange,
+  onDragStartNode,
+  onDragMoveNode,
+  onDragEndNode,
   onContextLost,
 }: PhantomSimSceneProps) {
   const mountedRef = React.useRef(true);
@@ -71,9 +84,10 @@ export default function PhantomSimScene({
     };
   }, [materials]);
 
+  const hasCustomLayout = Boolean(network.canvas_viewport?.spatial_layout_v1) || editMode;
   const positions = React.useMemo(
-    () => computeSpatialNodePositions(network.nodes),
-    [network.nodes],
+    () => computeEditableSpatialPositions(network.nodes, hasCustomLayout),
+    [network.nodes, hasCustomLayout],
   );
 
   const selectedNodeKey = selectedEntity?.kind === "node" ? selectedEntity.nodeKey : null;
@@ -106,8 +120,9 @@ export default function PhantomSimScene({
     sessionState !== null &&
     (sessionState.status === "RUNNING" || sessionState.status === "PAUSED");
 
-  // Keep labels crisp & fast: show always for compact topologies (<=16 nodes), or on hover/selection for dense 50-node scenes
-  const showAllLabels = network.nodes.length <= 16;
+  const showAllLabels = !showCoreLabelsOnly && network.nodes.length <= 16;
+  const focusNodeKey = selectedNodeKey ?? (hoveredEntityKey && positions[hoveredEntityKey] ? hoveredEntityKey : null);
+  const hasFocusDimming = focusNodeKey !== null || selectedLinkKey !== null;
 
   return (
     <Canvas
@@ -120,7 +135,19 @@ export default function PhantomSimScene({
         toneMapping: THREE.ACESFilmicToneMapping,
         toneMappingExposure: 1.08,
       }}
-      onPointerMissed={() => onClearSelection()}
+      onPointerMissed={() => {
+        if (draggingNodeKey) {
+          onDragEndNode?.();
+        } else {
+          onClearSelection();
+        }
+      }}
+      onPointerUp={() => {
+        if (draggingNodeKey) {
+          document.body.style.cursor = "auto";
+          onDragEndNode?.();
+        }
+      }}
       onCreated={({ gl }) => {
         gl.domElement.addEventListener("webglcontextlost", (e) => {
           if (!mountedRef.current) return;
@@ -133,6 +160,26 @@ export default function PhantomSimScene({
       <NetworkLightingRig preset="hardware_studio" />
       <NetworkEnvironment radius={Math.max(22, Math.sqrt(network.nodes.length) * 6)} />
 
+      {/* Invisible studio floor raycast plane mounted ONLY while actively dragging a custom node */}
+      {editMode && draggingNodeKey && (
+        <mesh
+          rotation={[-Math.PI / 2, 0, 0]}
+          position={[0, 0, 0]}
+          onPointerMove={(e) => {
+            e.stopPropagation();
+            onDragMoveNode?.(draggingNodeKey, [e.point.x, 0, e.point.z]);
+          }}
+          onPointerUp={(e) => {
+            e.stopPropagation();
+            document.body.style.cursor = "auto";
+            onDragEndNode?.();
+          }}
+        >
+          <planeGeometry args={[120, 120]} />
+          <meshBasicMaterial visible={false} />
+        </mesh>
+      )}
+
       {/* Persisted Simulation Links */}
       {network.links.map((link) => {
         const src = positions[link.source_node_key];
@@ -141,6 +188,11 @@ export default function PhantomSimScene({
         const linkStatus = sessionState
           ? findLinkStatus(link, sessionState.link_statuses)
           : undefined;
+        const isConnectedToFocus =
+          focusNodeKey !== null &&
+          (link.source_node_key === focusNodeKey || link.target_node_key === focusNodeKey);
+        const isSel = selectedLinkKey === link.link_key;
+        const isHov = hoveredEntityKey === link.link_key;
         return (
           <NetworkConnection
             key={link.id}
@@ -149,8 +201,10 @@ export default function PhantomSimScene({
             targetPos={dst}
             linkStatus={linkStatus}
             sessionStatus={sessionState?.status ?? null}
-            isSelected={selectedLinkKey === link.link_key}
-            isHovered={hoveredEntityKey === link.link_key}
+            isSelected={isSel}
+            isHovered={isHov}
+            isHighlighted={isConnectedToFocus}
+            dimmed={hasFocusDimming && !isSel && !isHov && !isConnectedToFocus}
             reducedMotion={reducedMotion}
             onSelect={onSelectLink}
             onHoverChange={onHoverChange}
@@ -162,6 +216,7 @@ export default function PhantomSimScene({
       {network.nodes.map((node) => {
         const pos = positions[node.node_key];
         if (!pos) return null;
+        const isCore = node.is_gateway || node.node_type === "router";
         return (
           <NetworkDeviceModel
             key={node.id}
@@ -171,11 +226,14 @@ export default function PhantomSimScene({
             sessionActive={sessionActive}
             isSelected={selectedNodeKey === node.node_key}
             isHovered={hoveredEntityKey === node.node_key}
-            showLabel={showAllLabels}
+            isDragging={draggingNodeKey === node.node_key}
+            editMode={editMode}
+            showLabel={showAllLabels || (showCoreLabelsOnly && isCore)}
             materials={materials}
             reducedMotion={reducedMotion}
             onSelect={onSelectNode}
             onHoverChange={onHoverChange}
+            onDragStart={onDragStartNode}
           />
         );
       })}
@@ -184,6 +242,7 @@ export default function PhantomSimScene({
         desiredPose={desiredPose}
         transitionTrigger={transitionTrigger}
         reducedMotion={reducedMotion}
+        orbitEnabled={!draggingNodeKey}
       />
       <DeviceSelectionController onClearSelection={onClearSelection} />
     </Canvas>

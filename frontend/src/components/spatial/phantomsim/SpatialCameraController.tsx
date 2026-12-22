@@ -9,6 +9,7 @@ export interface SpatialCameraControllerProps {
   desiredPose: SpatialCameraPose;
   transitionTrigger: string;
   reducedMotion: boolean;
+  orbitEnabled?: boolean;
 }
 
 /**
@@ -21,6 +22,7 @@ export function SpatialCameraController({
   desiredPose,
   transitionTrigger,
   reducedMotion,
+  orbitEnabled = true,
 }: SpatialCameraControllerProps) {
   const { camera } = useThree();
   const controlsRef = React.useRef<ComponentRef<typeof OrbitControls>>(null);
@@ -74,6 +76,7 @@ export function SpatialCameraController({
     <OrbitControls
       ref={controlsRef}
       makeDefault
+      enabled={orbitEnabled}
       enableDamping={!reducedMotion}
       dampingFactor={0.08}
       minDistance={3.2}

@@ -16,6 +16,8 @@ export interface NetworkConnectionProps {
   sessionStatus: SimSessionStatus | null;
   isSelected: boolean;
   isHovered: boolean;
+  isHighlighted?: boolean;
+  dimmed?: boolean;
   reducedMotion: boolean;
   onSelect: (linkId: string, linkKey: string) => void;
   onHoverChange: (linkKey: string | null) => void;
@@ -42,6 +44,8 @@ export const NetworkConnection = React.memo(function NetworkConnection({
   sessionStatus,
   isSelected,
   isHovered,
+  isHighlighted = false,
+  dimmed = false,
   reducedMotion,
   onSelect,
   onHoverChange,
@@ -59,7 +63,7 @@ export const NetworkConnection = React.memo(function NetworkConnection({
     return new THREE.QuadraticBezierCurve3(start, mid, end);
   }, [sourcePos, targetPos]);
 
-  const tubeRadius = isSelected ? 0.068 : isHovered ? 0.056 : 0.036;
+  const tubeRadius = isSelected ? 0.068 : isHighlighted || isHovered ? 0.056 : 0.036;
 
   const geometry = React.useMemo(
     () => new THREE.TubeGeometry(curve, 28, tubeRadius, 8, false),
@@ -140,7 +144,17 @@ export const NetworkConnection = React.memo(function NetworkConnection({
           roughness={0.32}
           metalness={0.4}
           transparent
-          opacity={health === "DISCONNECTED" ? 0.48 : health === "UNKNOWN" ? 0.55 : 0.9}
+          opacity={
+            dimmed
+              ? 0.16
+              : health === "DISCONNECTED"
+                ? 0.48
+                : health === "UNKNOWN"
+                  ? 0.55
+                  : isHighlighted
+                    ? 0.98
+                    : 0.9
+          }
         />
       </mesh>
 

@@ -1,5 +1,17 @@
 import * as React from "react";
-import { Link2, Save, Sliders, X } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Link2,
+  Move,
+  Save,
+  Sliders,
+  Trash2,
+  X,
+} from "lucide-react";
+import { HARDWARE_ASSET_LIST, type HardwareAssetId } from "@/components/spatial/hardware-registry";
 import { GlassInspector, SpatialDivider } from "@/components/spatial/primitives";
 import {
   findLinkStatus,
@@ -12,6 +24,8 @@ import type {
   FaultInjectRequest,
   NetworkDetailResponse,
   SessionStateResponse,
+  SimHardwareProfileId,
+  SimNodeType,
   SimulationLinkResponse,
   SimulationNodeResponse,
 } from "@/lib/types";
@@ -25,12 +39,35 @@ export interface SpatialInspectorProps {
   selectedEntity: SelectedEntity;
   opaqueHandles: OpaqueFaultHandle[];
   isBusy: boolean;
+  editMode?: boolean;
   onSelectLink: (linkId: string, linkKey: string) => void;
   onSelectNode: (nodeId: string, nodeKey: string) => void;
   onClearSelection: () => void;
   onInjectFault: (payload: FaultInjectRequest, targetLabel: string) => Promise<void>;
   onClearFault: (faultHandleId: string) => Promise<void>;
   onUpdateNodeConfig?: (nodeKey: string, patch: { label: string; ip_label: string; base_latency_ms: number }) => Promise<void>;
+  onDraftNodeChange?: (
+    nodeKey: string,
+    patch: Partial<{
+      label: string;
+      ip_label: string;
+      node_type: SimNodeType;
+      hardware_profile: SimHardwareProfileId;
+      base_latency_ms: number;
+    }>,
+  ) => void;
+  onDraftNodeNudge?: (nodeKey: string, dxWorld: number, dzWorld: number) => void;
+  onDraftNodeRemove?: (nodeKey: string) => void;
+  onDraftLinkChange?: (
+    linkKey: string,
+    patch: Partial<{
+      bandwidth_mbps: number;
+      base_latency_ms: number;
+      base_jitter_ms: number;
+      base_packet_loss_pct: number;
+    }>,
+  ) => void;
+  onDraftLinkRemove?: (linkKey: string) => void;
   className?: string;
 }
 
@@ -45,12 +82,18 @@ export function SpatialInspector({
   selectedEntity,
   opaqueHandles,
   isBusy,
+  editMode = false,
   onSelectLink,
   onSelectNode,
   onClearSelection,
   onInjectFault,
   onClearFault,
   onUpdateNodeConfig,
+  onDraftNodeChange,
+  onDraftNodeNudge,
+  onDraftNodeRemove,
+  onDraftLinkChange,
+  onDraftLinkRemove,
   className,
 }: SpatialInspectorProps) {
   const selectedNode: SimulationNodeResponse | null =
@@ -216,44 +259,186 @@ export function SpatialInspector({
               </div>
             </div>
 
-            {/* Custom Topology Node Config Editor */}
-            {!network.is_preset && onUpdateNodeConfig && (
-              <form
-                onSubmit={handleSaveConfig}
-                className="space-y-2 rounded-xl border border-white/[0.08] bg-[#070b14] p-3"
-              >
-                <div className="flex items-center gap-1.5 font-mono-tech text-[10.5px] uppercase tracking-wider text-[#94a3b8]">
-                  <Sliders className="h-3 w-3 text-[#a78bfa]" aria-hidden="true" />
-                  Edit Custom Device Config
+            {/* Custom Topology Node Editor + Accessible Keyboard Nudge (Milestone 5.4) */}
+            {!network.is_preset && editMode && onDraftNodeChange ? (
+              <div className="space-y-2.5 rounded-xl border border-[#a78bfa]/35 bg-[#070b14] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-mono-tech text-[10.5px] uppercase tracking-wider text-[#c4b5fd]">
+                    <Sliders className="h-3 w-3" aria-hidden="true" />
+                    Edit Device (Draft)
+                  </div>
+                  {onDraftNodeRemove && network.nodes.length > 1 && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => onDraftNodeRemove(selectedNode.node_key)}
+                      className="h-6 px-2 text-[10.5px] text-[#f87171] hover:text-[#fca5a5]"
+                    >
+                      <Trash2 className="h-3 w-3" aria-hidden="true" />
+                      Remove
+                    </Button>
+                  )}
                 </div>
+
                 <Input
-                  value={editLabel}
-                  onChange={(e) => setEditLabel(e.target.value)}
-                  aria-label="Device label"
+                  value={selectedNode.label}
+                  onChange={(e) =>
+                    onDraftNodeChange(selectedNode.node_key, { label: e.target.value })
+                  }
+                  aria-label="Draft device label"
                   className="h-8 text-[12px]"
                 />
                 <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={selectedNode.node_type}
+                    aria-label="Draft device role"
+                    onChange={(e) =>
+                      onDraftNodeChange(selectedNode.node_key, {
+                        node_type: e.target.value as SimNodeType,
+                      })
+                    }
+                    className="h-8 rounded-lg border border-white/[0.14] bg-[#0b111e] px-2 text-[11.5px] text-white"
+                  >
+                    <option value="endpoint">Endpoint</option>
+                    <option value="router">Router</option>
+                    <option value="server">Server</option>
+                    <option value="dns_service">DNS Service</option>
+                  </select>
+                  <select
+                    value={selectedNode.hardware_profile}
+                    aria-label="Draft 3D hardware profile"
+                    onChange={(e) =>
+                      onDraftNodeChange(selectedNode.node_key, {
+                        hardware_profile: e.target.value as HardwareAssetId,
+                      })
+                    }
+                    className="h-8 rounded-lg border border-white/[0.14] bg-[#0b111e] px-2 text-[11.5px] text-white"
+                  >
+                    {HARDWARE_ASSET_LIST.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.modelCode}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
                   <Input
-                    value={editIp}
-                    onChange={(e) => setEditIp(e.target.value)}
-                    aria-label="Device IP address"
+                    value={selectedNode.ip_label}
+                    onChange={(e) =>
+                      onDraftNodeChange(selectedNode.node_key, { ip_label: e.target.value })
+                    }
+                    aria-label="Draft device IP"
                     className="h-8 font-mono-tech text-[11.5px]"
                   />
                   <Input
                     type="number"
                     min={0}
                     step="0.5"
-                    value={editBaseLat}
-                    onChange={(e) => setEditBaseLat(e.target.value)}
-                    aria-label="Base latency milliseconds"
+                    value={selectedNode.base_latency_ms}
+                    onChange={(e) =>
+                      onDraftNodeChange(selectedNode.node_key, {
+                        base_latency_ms: Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                    aria-label="Draft base latency"
                     className="h-8 font-mono-tech text-[11.5px]"
                   />
                 </div>
-                <Button type="submit" variant="secondary" size="sm" disabled={savingCfg} className="w-full">
-                  <Save className="h-3 w-3" aria-hidden="true" />
-                  {savingCfg ? "Saving…" : "Save Device Config"}
-                </Button>
-              </form>
+
+                {onDraftNodeNudge && (
+                  <div className="rounded-lg border border-white/[0.08] bg-[#0b111e] p-2">
+                    <div className="mb-1.5 flex items-center justify-between font-mono-tech text-[10px] text-[#94a3b8]">
+                      <span className="inline-flex items-center gap-1">
+                        <Move className="h-3 w-3 text-[#a78bfa]" aria-hidden="true" />
+                        Position ({selectedNode.pos_x.toFixed(0)}, {selectedNode.pos_y.toFixed(0)})
+                      </span>
+                      <span>Arrow Keys</span>
+                    </div>
+                    <div className="flex items-center justify-center gap-1.5" role="group" aria-label="Nudge device position">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        aria-label="Nudge left"
+                        onClick={() => onDraftNodeNudge(selectedNode.node_key, -0.75, 0)}
+                        className="h-7 w-7 p-0"
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        aria-label="Nudge up"
+                        onClick={() => onDraftNodeNudge(selectedNode.node_key, 0, -0.75)}
+                        className="h-7 w-7 p-0"
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        aria-label="Nudge down"
+                        onClick={() => onDraftNodeNudge(selectedNode.node_key, 0, 0.75)}
+                        className="h-7 w-7 p-0"
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        aria-label="Nudge right"
+                        onClick={() => onDraftNodeNudge(selectedNode.node_key, 0.75, 0)}
+                        className="h-7 w-7 p-0"
+                      >
+                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              !network.is_preset &&
+              onUpdateNodeConfig && (
+                <form
+                  onSubmit={handleSaveConfig}
+                  className="space-y-2 rounded-xl border border-white/[0.08] bg-[#070b14] p-3"
+                >
+                  <div className="flex items-center gap-1.5 font-mono-tech text-[10.5px] uppercase tracking-wider text-[#94a3b8]">
+                    <Sliders className="h-3 w-3 text-[#a78bfa]" aria-hidden="true" />
+                    Edit Custom Device Config
+                  </div>
+                  <Input
+                    value={editLabel}
+                    onChange={(e) => setEditLabel(e.target.value)}
+                    aria-label="Device label"
+                    className="h-8 text-[12px]"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input
+                      value={editIp}
+                      onChange={(e) => setEditIp(e.target.value)}
+                      aria-label="Device IP address"
+                      className="h-8 font-mono-tech text-[11.5px]"
+                    />
+                    <Input
+                      type="number"
+                      min={0}
+                      step="0.5"
+                      value={editBaseLat}
+                      onChange={(e) => setEditBaseLat(e.target.value)}
+                      aria-label="Base latency milliseconds"
+                      className="h-8 font-mono-tech text-[11.5px]"
+                    />
+                  </div>
+                  <Button type="submit" variant="secondary" size="sm" disabled={savingCfg} className="w-full">
+                    <Save className="h-3 w-3" aria-hidden="true" />
+                    {savingCfg ? "Saving…" : "Save Device Config"}
+                  </Button>
+                </form>
+              )
             )}
           </>
         )}
@@ -299,6 +484,93 @@ export function SpatialInspector({
                 </div>
               </div>
             </div>
+
+            {!network.is_preset && editMode && onDraftLinkChange && (
+              <div className="space-y-2 border-t border-white/[0.08] pt-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono-tech text-[10px] uppercase tracking-wider text-[#c4b5fd]">
+                    Edit Connection (Draft)
+                  </span>
+                  {onDraftLinkRemove && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => onDraftLinkRemove(selectedLink.link_key)}
+                      className="h-6 px-2 text-[10.5px] text-[#f87171] hover:text-[#fca5a5]"
+                    >
+                      <Trash2 className="h-3 w-3" aria-hidden="true" />
+                      Remove
+                    </Button>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="mb-0.5 block text-[10px] text-[#94a3b8]">Bandwidth (Mbps)</label>
+                    <Input
+                      type="number"
+                      min={1}
+                      value={selectedLink.bandwidth_mbps}
+                      aria-label="Draft link bandwidth"
+                      onChange={(e) =>
+                        onDraftLinkChange(selectedLink.link_key, {
+                          bandwidth_mbps: Math.max(1, Number(e.target.value) || 1),
+                        })
+                      }
+                      className="h-7 font-mono-tech text-[11px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-0.5 block text-[10px] text-[#94a3b8]">Base Latency (ms)</label>
+                    <Input
+                      type="number"
+                      min={0}
+                      step="0.5"
+                      value={selectedLink.base_latency_ms}
+                      aria-label="Draft link base latency"
+                      onChange={(e) =>
+                        onDraftLinkChange(selectedLink.link_key, {
+                          base_latency_ms: Math.max(0, Number(e.target.value) || 0),
+                        })
+                      }
+                      className="h-7 font-mono-tech text-[11px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-0.5 block text-[10px] text-[#94a3b8]">Jitter (ms)</label>
+                    <Input
+                      type="number"
+                      min={0}
+                      step="0.1"
+                      value={selectedLink.base_jitter_ms}
+                      aria-label="Draft link jitter"
+                      onChange={(e) =>
+                        onDraftLinkChange(selectedLink.link_key, {
+                          base_jitter_ms: Math.max(0, Number(e.target.value) || 0),
+                        })
+                      }
+                      className="h-7 font-mono-tech text-[11px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-0.5 block text-[10px] text-[#94a3b8]">Base Loss (%)</label>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.5"
+                      value={selectedLink.base_packet_loss_pct}
+                      aria-label="Draft link packet loss"
+                      onChange={(e) =>
+                        onDraftLinkChange(selectedLink.link_key, {
+                          base_packet_loss_pct: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                        })
+                      }
+                      className="h-7 font-mono-tech text-[11px]"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="flex flex-wrap gap-1.5 pt-1">
               {[selectedLink.source_node_key, selectedLink.target_node_key].map((key) => {

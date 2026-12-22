@@ -9,6 +9,7 @@ import { SpatialCommandBar } from "@/components/phantomsim/SpatialCommandBar";
 import { SpatialConnectionLegend } from "@/components/phantomsim/SpatialConnectionLegend";
 import { SpatialInspector } from "@/components/phantomsim/SpatialInspector";
 import { SpatialTelemetryTimeline } from "@/components/phantomsim/SpatialTelemetryTimeline";
+import { TopologyEditControls } from "@/components/phantomsim/TopologyEditControls";
 import { HardwareStage, SpatialPanel } from "@/components/spatial/primitives";
 import { NetworkTelemetryOverlay } from "@/components/spatial/phantomsim/NetworkTelemetryOverlay";
 import { SpatialNetworkCanvas } from "@/components/spatial/phantomsim/SpatialNetworkCanvas";
@@ -41,6 +42,12 @@ export function PhantomSimPage() {
     viewMode,
     mobileSheetOpen,
     opaqueFaultHandles,
+    editMode,
+    draftNetwork,
+    draftDirty,
+    draggingNodeKey,
+    showCoreLabelsOnly,
+    pendingDeepLink,
     setSelectedNetworkId,
     setActiveSessionId,
     selectNode,
@@ -55,6 +62,20 @@ export function PhantomSimPage() {
     addOpaqueFaultHandle,
     removeOpaqueFaultHandle,
     clearSessionFaultHandles,
+    enterEditMode,
+    exitEditMode,
+    resetDraftToOriginal,
+    setDraggingNodeKey,
+    setShowCoreLabelsOnly,
+    setPendingDeepLink,
+    repositionDraftNode,
+    nudgeDraftNode,
+    addDraftNode,
+    updateDraftNode,
+    removeDraftNode,
+    addDraftLink,
+    updateDraftLink,
+    removeDraftLink,
   } = usePhantomSimStore();
 
   const [galleryOpen, setGalleryOpen] = React.useState(false);
@@ -257,11 +278,109 @@ export function PhantomSimPage() {
     queryClient.setQueryData(["sim", "network", network.id], updated);
   };
 
+  // Consume deep-link from Device Center -> PhantomSim (Milestone 5.4)
+  React.useEffect(() => {
+    if (!pendingDeepLink) return;
+    if (selectedNetworkId !== pendingDeepLink.networkId) {
+      setActiveSessionId(null);
+      setSelectedNetworkId(pendingDeepLink.networkId);
+      return;
+    }
+    if (network && network.id === pendingDeepLink.networkId) {
+      if (pendingDeepLink.nodeKey) {
+        const target = network.nodes.find((n) => n.node_key === pendingDeepLink.nodeKey);
+        if (target) {
+          selectNode(target.id, target.node_key, true);
+        }
+      }
+      setPendingDeepLink(null);
+    }
+  }, [pendingDeepLink, selectedNetworkId, network, setActiveSessionId, setSelectedNetworkId, selectNode, setPendingDeepLink]);
+
+  // Keyboard Arrow-Key Nudging in Edit Mode (Milestone 5.4 Accessibility)
+  React.useEffect(() => {
+    if (!editMode || selectedEntity?.kind !== "node") return;
+    const nodeKey = selectedEntity.nodeKey;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+      const step = e.shiftKey ? 1.5 : 0.75;
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        nudgeDraftNode(nodeKey, -step, 0);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        nudgeDraftNode(nodeKey, step, 0);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        nudgeDraftNode(nodeKey, 0, -step);
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        nudgeDraftNode(nodeKey, 0, step);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [editMode, selectedEntity, nudgeDraftNode]);
+
+  const saveDraftMutation = useMutation({
+    mutationFn: () => {
+      if (!draftNetwork || draftNetwork.is_preset) {
+        throw new Error("Presets are read-only; clone before editing.");
+      }
+      return api.updateSimNetwork(draftNetwork.id, {
+        name: draftNetwork.name,
+        description: draftNetwork.description,
+        default_seed: draftNetwork.default_seed,
+        canvas_viewport: { ...draftNetwork.canvas_viewport, spatial_layout_v1: true },
+        nodes: draftNetwork.nodes.map((n) => ({
+          node_key: n.node_key,
+          label: n.label,
+          node_type: n.node_type,
+          ip_label: n.ip_label,
+          pos_x: n.pos_x,
+          pos_y: n.pos_y,
+          base_latency_ms: n.base_latency_ms,
+          capacity_mbps: n.capacity_mbps,
+          dns_node_key: n.dns_node_key,
+          target_server_keys: n.target_server_keys,
+          traffic_demand_mbps: n.traffic_demand_mbps,
+          is_gateway: n.is_gateway,
+          default_rcode: n.default_rcode,
+          config: { ...n.config, hardware_profile: n.hardware_profile },
+        })),
+        links: draftNetwork.links.map((l) => ({
+          link_key: l.link_key,
+          source_node_key: l.source_node_key,
+          target_node_key: l.target_node_key,
+          bandwidth_mbps: l.bandwidth_mbps,
+          base_latency_ms: l.base_latency_ms,
+          base_jitter_ms: l.base_jitter_ms,
+          base_packet_loss_pct: l.base_packet_loss_pct,
+          initial_state: l.initial_state,
+        })),
+      });
+    },
+    onSuccess: (saved) => {
+      setActionError(null);
+      queryClient.setQueryData(["sim", "network", saved.id], saved);
+      exitEditMode();
+      void queryClient.invalidateQueries({ queryKey: ["sim", "networks"] });
+      void queryClient.invalidateQueries({ queryKey: ["devices", "SIMULATED_ENGINE"] });
+    },
+    onError: (err) => {
+      setActionError(err instanceof Error ? err.message : "Failed to save topology changes.");
+    },
+  });
+
+  const activeNetwork = editMode && draftNetwork ? draftNetwork : network;
+
   const isAnyBusy =
     createSessionMutation.isPending ||
     controlMutation.isPending ||
     cloneMutation.isPending ||
-    deleteNetworkMutation.isPending;
+    deleteNetworkMutation.isPending ||
+    saveDraftMutation.isPending;
 
   const currentHandles = sessionState ? (opaqueFaultHandles[sessionState.session_id] ?? []) : [];
   const selectedNodeKey = selectedEntity?.kind === "node" ? selectedEntity.nodeKey : null;
@@ -303,6 +422,33 @@ export function PhantomSimPage() {
         onSpeedChange={(speed) => controlMutation.mutate({ speed_multiplier: speed })}
       />
 
+      {/* 2B. Custom Spatial Topology Editing Strip (Milestone 5.4) */}
+      {activeNetwork && (
+        <TopologyEditControls
+          network={activeNetwork}
+          editMode={editMode}
+          draftDirty={draftDirty}
+          sessionRunning={sessionState?.status === "RUNNING"}
+          isSaving={saveDraftMutation.isPending}
+          saveError={saveDraftMutation.error instanceof Error ? saveDraftMutation.error.message : null}
+          onEnterEditMode={() => {
+            if (network) enterEditMode(network);
+          }}
+          onCancelEditMode={exitEditMode}
+          onResetLayout={() => {
+            if (network) resetDraftToOriginal(network);
+          }}
+          onSaveDraft={() => saveDraftMutation.mutate()}
+          onClonePreset={() => {
+            if (selectedNetworkId && network) {
+              cloneMutation.mutate({ networkId: selectedNetworkId, name: `${network.name} (Copy)` });
+            }
+          }}
+          onAddNode={addDraftNode}
+          onAddLink={addDraftLink}
+        />
+      )}
+
       {/* Error or Empty Loading States */}
       {networksQuery.isError ? (
         <ErrorPanel
@@ -314,7 +460,7 @@ export function PhantomSimPage() {
           }
           onRetry={() => void networksQuery.refetch()}
         />
-      ) : !network ? (
+      ) : !activeNetwork ? (
         <SpatialPanel provenance="simulated" className="p-8">
           <EmptyState
             icon={Network}
@@ -337,10 +483,10 @@ export function PhantomSimPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <div className="font-display text-[15px] font-semibold text-white">
-                          {network.name}
+                          {activeNetwork.name}
                         </div>
                         <p className="text-[12px] text-[#94a3b8]">
-                          {network.description || "Deterministic 3D simulated hardware topology."}
+                          {activeNetwork.description || "Deterministic 3D simulated hardware topology."}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
@@ -364,8 +510,10 @@ export function PhantomSimPage() {
                       hasSelectedNode={selectedEntity?.kind === "node"}
                       viewMode={viewMode}
                       renderEngine={renderEngine}
-                      nodeCount={network.nodes.length}
-                      linkCount={network.links.length}
+                      nodeCount={activeNetwork.nodes.length}
+                      linkCount={activeNetwork.links.length}
+                      showCoreLabelsOnly={showCoreLabelsOnly}
+                      onToggleCoreLabelsOnly={() => setShowCoreLabelsOnly(!showCoreLabelsOnly)}
                       onSelectPreset={setCameraPreset}
                       onResetCamera={triggerCameraReset}
                       onFitNetwork={triggerCameraFit}
@@ -375,7 +523,7 @@ export function PhantomSimPage() {
                 >
                   <div className="h-[440px] w-full xl:h-[520px]">
                     <SpatialNetworkCanvas
-                      network={network}
+                      network={activeNetwork}
                       sessionState={sessionState}
                       selectedEntity={selectedEntity}
                       hoveredEntityKey={hoveredEntityKey}
@@ -383,6 +531,9 @@ export function PhantomSimPage() {
                       cameraResetNonce={cameraResetNonce}
                       cameraFitNonce={cameraFitNonce}
                       viewMode={viewMode}
+                      editMode={editMode}
+                      draggingNodeKey={draggingNodeKey}
+                      showCoreLabelsOnly={showCoreLabelsOnly}
                       onSelectNode={(nodeId, nodeKey) => {
                         selectNode(nodeId, nodeKey, true);
                         setInspectorOpen(true);
@@ -393,6 +544,12 @@ export function PhantomSimPage() {
                       }}
                       onClearSelection={clearSelection}
                       onHoverChange={setHoveredEntityKey}
+                      onDragStartNode={(nodeId, nodeKey) => {
+                        selectNode(nodeId, nodeKey, false);
+                        setDraggingNodeKey(nodeKey);
+                      }}
+                      onDragMoveNode={repositionDraftNode}
+                      onDragEndNode={() => setDraggingNodeKey(null)}
                       onRenderEngineChange={setRenderEngine}
                     />
                   </div>
@@ -402,17 +559,23 @@ export function PhantomSimPage() {
               {inspectorOpen && (
                 <div className="space-y-4 lg:col-span-4 xl:col-span-3">
                   <SpatialInspector
-                    network={network}
+                    network={activeNetwork}
                     sessionState={sessionState}
                     selectedEntity={selectedEntity}
                     opaqueHandles={currentHandles}
                     isBusy={isAnyBusy}
+                    editMode={editMode}
                     onSelectLink={selectLink}
                     onSelectNode={(id, key) => selectNode(id, key, true)}
                     onClearSelection={clearSelection}
                     onInjectFault={handleInjectFault}
                     onClearFault={handleClearFault}
-                    onUpdateNodeConfig={network.is_preset ? undefined : handleUpdateNodeConfig}
+                    onUpdateNodeConfig={activeNetwork.is_preset ? undefined : handleUpdateNodeConfig}
+                    onDraftNodeChange={updateDraftNode}
+                    onDraftNodeNudge={nudgeDraftNode}
+                    onDraftNodeRemove={removeDraftNode}
+                    onDraftLinkChange={updateDraftLink}
+                    onDraftLinkRemove={removeDraftLink}
                   />
 
                   <SpatialPanel provenance="simulated" className="p-3.5">
@@ -420,7 +583,7 @@ export function PhantomSimPage() {
                       Quick Target Directory
                     </div>
                     <NetworkDeviceSelector
-                      network={network}
+                      network={activeNetwork}
                       sessionState={sessionState}
                       selectedEntity={selectedEntity}
                       showSchematics={false}
@@ -438,7 +601,7 @@ export function PhantomSimPage() {
                 <div className="mb-2.5 flex items-center justify-between gap-2">
                   <div>
                     <h2 className="font-display text-[15px] font-semibold text-white">
-                      {network.name}
+                      {activeNetwork.name}
                     </h2>
                     <p className="font-mono-tech text-[10.5px] text-[#94a3b8]">
                       Static hardware schematics · Tap any device or link to inspect
@@ -447,7 +610,7 @@ export function PhantomSimPage() {
                 </div>
                 <SpatialConnectionLegend className="mb-3" />
                 <NetworkDeviceSelector
-                  network={network}
+                  network={activeNetwork}
                   sessionState={sessionState}
                   selectedEntity={selectedEntity}
                   showSchematics
@@ -469,17 +632,23 @@ export function PhantomSimPage() {
                     <DialogTitle>Spatial Target Inspector</DialogTitle>
                   </DialogHeader>
                   <SpatialInspector
-                    network={network}
+                    network={activeNetwork}
                     sessionState={sessionState}
                     selectedEntity={selectedEntity}
                     opaqueHandles={currentHandles}
                     isBusy={isAnyBusy}
+                    editMode={editMode}
                     onSelectLink={selectLink}
                     onSelectNode={(id, key) => selectNode(id, key, false)}
                     onClearSelection={clearSelection}
                     onInjectFault={handleInjectFault}
                     onClearFault={handleClearFault}
-                    onUpdateNodeConfig={network.is_preset ? undefined : handleUpdateNodeConfig}
+                    onUpdateNodeConfig={activeNetwork.is_preset ? undefined : handleUpdateNodeConfig}
+                    onDraftNodeChange={updateDraftNode}
+                    onDraftNodeNudge={nudgeDraftNode}
+                    onDraftNodeRemove={removeDraftNode}
+                    onDraftLinkChange={updateDraftLink}
+                    onDraftLinkRemove={removeDraftLink}
                     className="border-0 bg-transparent p-0 shadow-none"
                   />
                 </DialogContent>

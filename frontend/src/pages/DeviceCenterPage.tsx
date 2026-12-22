@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Check,
   Copy,
+  ExternalLink,
   FlaskConical,
   Globe,
   KeyRound,
@@ -17,7 +18,15 @@ import { api, ApiError } from "@/lib/api-client";
 import { formatRelativeTime, formatShortId, formatTimestamp } from "@/lib/format";
 import type { DataSourceType, DeviceResponse, DeviceType } from "@/lib/types";
 import { useAuthSession, useLogoutMutation } from "@/hooks/use-auth";
+import { usePhantomSimStore } from "@/stores/phantomsim-store";
 import { useUiStore } from "@/stores/ui-store";
+import {
+  HARDWARE_ASSET_REGISTRY,
+  resolveAssetForDeviceType,
+  type HardwareAssetId,
+} from "@/components/spatial/hardware-registry";
+import type { HardwareVisualState } from "@/components/spatial/materials";
+import { SpatialHardwareViewport } from "@/components/spatial/SpatialHardwareViewport";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Badge, ProvenanceBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -101,6 +110,58 @@ export function DeviceCenterPage() {
     enabled: activeTab === "SIMULATED_ENGINE" || canAccessReal,
     staleTime: 10_000,
   });
+
+  const setPendingDeepLink = usePhantomSimStore((s) => s.setPendingDeepLink);
+
+  const simNetworksQuery = useQuery({
+    queryKey: ["sim", "networks", "device-center"],
+    queryFn: () => api.listSimNetworks({ limit: 50, offset: 0 }),
+    enabled: activeTab === "SIMULATED_ENGINE" || selectedDevice?.source_type === "SIMULATED_ENGINE",
+    staleTime: 15_000,
+  });
+
+  const simSessionsQuery = useQuery({
+    queryKey: ["sim", "sessions", "device-center"],
+    queryFn: () => api.listSimSessions({ limit: 20, offset: 0 }),
+    enabled: activeTab === "SIMULATED_ENGINE" || selectedDevice?.source_type === "SIMULATED_ENGINE",
+    staleTime: 10_000,
+  });
+
+  const selectedSimNetworkId =
+    selectedDevice?.source_type === "SIMULATED_ENGINE" &&
+    typeof selectedDevice.metadata?.network_id === "string"
+      ? selectedDevice.metadata.network_id
+      : null;
+
+  const selectedSimNodeKey =
+    selectedDevice?.source_type === "SIMULATED_ENGINE" &&
+    typeof selectedDevice.metadata?.node_key === "string"
+      ? selectedDevice.metadata.node_key
+      : undefined;
+
+  const selectedSimNetwork = selectedSimNetworkId
+    ? (simNetworksQuery.data?.items.find((n) => n.id === selectedSimNetworkId) ?? null)
+    : null;
+
+  const selectedSimSession = selectedSimNetworkId
+    ? (simSessionsQuery.data?.items.find((s) => s.network_id === selectedSimNetworkId) ?? null)
+    : null;
+
+  const resolveSimHardwareAsset = (dev: DeviceResponse): HardwareAssetId => {
+    const candidate = dev.metadata?.hardware_profile;
+    if (typeof candidate === "string" && candidate in HARDWARE_ASSET_REGISTRY) {
+      return candidate as HardwareAssetId;
+    }
+    return resolveAssetForDeviceType(dev.device_type);
+  };
+
+  const toHardwareVisualState = (st: string): HardwareVisualState => {
+    const upper = st.toUpperCase();
+    if (upper === "ONLINE" || upper === "UP") return "ONLINE";
+    if (upper === "DEGRADED") return "DEGRADED";
+    if (upper === "DOWN" || upper === "REVOKED") return "REVOKED";
+    return "OFFLINE";
+  };
 
   const deviceSeriesQuery = useQuery({
     queryKey: ["telemetry", "series", selectedDevice?.source_type ?? "", selectedDevice?.id ?? ""],
@@ -424,6 +485,48 @@ export function DeviceCenterPage() {
                   </TabsList>
 
                   <TabsContent value="overview" className="space-y-3">
+                    {/* Lightweight Spatial Hardware Inspection for Virtual Simulation Nodes (Milestone 5.4) */}
+                    {selectedDevice.source_type === "SIMULATED_ENGINE" && (
+                      <div className="overflow-hidden rounded-[var(--radius-md)] border border-[#8b5cf6]/35 bg-[#050810]">
+                        <SpatialHardwareViewport
+                          assetId={resolveSimHardwareAsset(selectedDevice)}
+                          status={toHardwareVisualState(selectedDevice.status)}
+                          label={selectedDevice.name}
+                          className="h-[190px] w-full"
+                        />
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] bg-[#080d18] px-3 py-2">
+                          <div className="min-w-0">
+                            <div className="truncate font-mono-tech text-[11px] text-[#c4b5fd]">
+                              {selectedSimNetwork ? selectedSimNetwork.name : "Virtual Simulation Node"}
+                            </div>
+                            <div className="font-mono-tech text-[10px] text-[#94a3b8]">
+                              {selectedSimSession
+                                ? `Session ${selectedSimSession.status} · Tick ${selectedSimSession.current_tick}`
+                                : "No active session on this network"}
+                            </div>
+                          </div>
+                          {selectedSimNetworkId && (
+                            <Button
+                              variant="violet-action"
+                              size="sm"
+                              className="h-7 px-2.5 text-[11px]"
+                              onClick={() => {
+                                setPendingDeepLink({
+                                  networkId: selectedSimNetworkId,
+                                  nodeKey: selectedSimNodeKey,
+                                });
+                                setSelectedDevice(null);
+                                navigate("/sim");
+                              }}
+                            >
+                              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                              Open in PhantomSim
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
                     <dl className="divide-y divide-[var(--border-subtle)] rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[12.5px]">
                       <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
                         <dt className="text-[var(--text-muted)]">Device ID</dt>
