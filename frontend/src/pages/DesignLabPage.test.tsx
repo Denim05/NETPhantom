@@ -1,7 +1,25 @@
-import { describe, expect, it } from "vitest";
+import * as React from "react";
+import { describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { fireEvent, render, screen } from "@testing-library/react";
 import DesignLabPage from "./DesignLabPage";
+
+vi.mock("recharts", async () => {
+  const actual = await vi.importActual<typeof import("recharts")>("recharts");
+  return {
+    ...actual,
+    ResponsiveContainer: ({ children }: { children?: React.ReactNode }) => (
+      <div style={{ width: 640, height: 240 }}>
+        {React.isValidElement(children)
+          ? React.cloneElement(children as React.ReactElement<{ width?: number; height?: number }>, {
+              width: 640,
+              height: 240,
+            })
+          : children}
+      </div>
+    ),
+  };
+});
 
 describe("DesignLabPage (Stage 6 Orbit Spatial Intelligence Concepts A, B, C)", () => {
   it("switches cleanly between Concepts A, B, C and 10-Asset Modes and clears readiness to UNMEASURED when OFFLINE", () => {

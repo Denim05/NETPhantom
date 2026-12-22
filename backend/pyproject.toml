@@ -24,3 +24,6 @@ ignore_missing_imports = true
 pythonpath = ["."]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+filterwarnings = [
+  "ignore:Using `httpx` with `starlette.testclient` is deprecated:DeprecationWarning:fastapi.testclient",
+]
