@@ -155,16 +155,19 @@
 
 | Method | Path | Auth | Purpose |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/simulations/networks` | `[Operator \| Demo]` | List the 5 curated benchmark presets + user/sandbox custom topologies (`FR-014`). |
-| `POST` | `/api/v1/simulations/networks` | `[Operator \| Demo]` | Validate and create a custom topology (nodes <= 50, links <= 100) (`FR-013`, `SIM-010`). |
-| `GET` | `/api/v1/simulations/networks/{network_id}` | `[Operator \| Demo]` | Retrieve full topology nodes, links, and React Flow positions. |
-| `PUT` | `/api/v1/simulations/networks/{network_id}` | `[Operator \| Demo]` | Update custom topology nodes/links (presets are read-only; clone to edit). |
-| `POST` | `/api/v1/simulations/networks/{network_id}/clone` | `[Operator \| Demo]` | Clone a preset or topology into a customizable copy. |
-| `POST` | `/api/v1/simulations/sessions` | `[Operator \| Demo]` | Start a new deterministic `MonitoringSession` (`source_type=SIMULATED_ENGINE`, `prng_seed`) (`SIM-004`, `SIM-009`). |
-| `GET` | `/api/v1/simulations/sessions/{session_id}` | `[Operator \| Demo]` | Fetch live simulation state (triggers deterministic `step_to_now()` catch-up if active), node/link health, active faults list, and latest tick metrics. |
-| `POST` | `/api/v1/simulations/sessions/{session_id}/control` | `[Operator \| Demo]` | Lifecycle action: `PAUSE`, `RESUME`, `STEP`, `STOP`, `RESET`, or update `speed_multiplier` (`1`, `2`, `5`) (`SIM-009`). |
-| `POST` | `/api/v1/simulations/sessions/{session_id}/faults` | `[Operator \| Demo]` | Inject one of the 5 faults onto a target node or link (`FR-015`, `SIM-005`). |
-| `DELETE` | `/api/v1/simulations/sessions/{session_id}/faults/{fault_id}` | `[Operator \| Demo]` | Clear an active injected fault and observe recovery (`FR-015`). |
+| `GET` | `/api/v1/simulations/networks` | `[Operator \| Demo]` | Paginated list (`limit`, `offset`) of the 5 curated benchmark presets + actor-owned custom topologies (`FR-014`). |
+| `POST` | `/api/v1/simulations/networks` | `[Operator \| Demo]` | Validate and create a custom topology (nodes <= 50, links <= 100) with 1:1 `SIMULATED_ENGINE` device sync (`FR-013`, `SIM-010`). |
+| `GET` | `/api/v1/simulations/networks/{network_id}` | `[Operator \| Demo]` | Retrieve full topology nodes (with stable `device_id`), links, and canvas viewport. |
+| `PUT` | `/api/v1/simulations/networks/{network_id}` | `[Operator \| Demo]` | Update custom topology nodes/links preserving stable node & 1:1 device IDs (presets are read-only; returns `403`). |
+| `DELETE` | `/api/v1/simulations/networks/{network_id}` | `[Operator \| Demo]` | Delete an actor-owned custom topology (presets are read-only; returns `403`). |
+| `POST` | `/api/v1/simulations/networks/{network_id}/clone` | `[Operator \| Demo]` | Clone a preset or topology into an independent customizable copy with dedicated 1:1 devices. |
+| `GET` | `/api/v1/simulations/sessions` | `[Operator \| Demo]` | Paginated list of actor-owned `SIMULATED_ENGINE` monitoring sessions (`limit`, `offset`). |
+| `POST` | `/api/v1/simulations/sessions` | `[Operator \| Demo]` | Start a new deterministic `MonitoringSession` (`source_type=SIMULATED_ENGINE`, `prng_seed`, initial tick 1 persisted) (`SIM-004`, `SIM-009`). |
+| `GET` | `/api/v1/simulations/sessions/{session_id}` | `[Operator \| Demo]` | Fetch live blind simulation state (triggers bounded `step_to_now()` <= 10 ticks or 15-min idle auto-pause), node/link observable metrics, and `active_fault_count` only (ADR-012 blind). |
+| `GET` | `/api/v1/simulations/sessions/{session_id}/telemetry` | `[Operator \| Demo]` | Paginated observable `network_metrics` time-series (`SIMULATED_ENGINE` only, optional `device_id` filter) with zero fault metadata (ADR-012). |
+| `POST` | `/api/v1/simulations/sessions/{session_id}/control` | `[Operator \| Demo]` | Idempotent lifecycle action: `START`, `PAUSE`, `RESUME`, `STEP`, `STOP`, `RESET`, or update `speed_multiplier` (`0.5`–`5.0`) (`SIM-009`). |
+| `POST` | `/api/v1/simulations/sessions/{session_id}/faults` | `[Operator \| Demo]` | Inject one of the 5 faults onto a target node or link (`FR-015`, `SIM-005`). Returns an opaque `fault_handle_id` receipt (zero `fault_type` echo). |
+| `DELETE` | `/api/v1/simulations/sessions/{session_id}/faults/{fault_handle_id}` | `[Operator \| Demo]` | Clear an active injected fault by opaque handle and observe recovery on subsequent ticks (`FR-015`). |
 
 **Example — `POST /api/v1/simulations/sessions/{session_id}/faults` Request**:
 ```json
@@ -178,13 +181,12 @@
 }
 ```
 
-**Response (201 Created)**:
+**Response (201 Created — ADR-012 Opaque Receipt)**:
 ```json
 {
-  "fault_id": "e19a4f0c-912d-441b-91cd-221a8e41f009",
+  "fault_handle_id": "e19a4f0c-912d-441b-91cd-221a8e41f009",
   "session_id": "6f3e21b0-7e12-4099-a001-1c881a0290aa",
   "source_type": "SIMULATED_ENGINE",
-  "fault_type": "LINK_CONGESTION",
   "injected_at_tick": 26,
   "is_active": true
 }
