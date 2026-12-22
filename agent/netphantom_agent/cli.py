@@ -161,6 +161,11 @@ def main(
             env_file=args.env_file,
             cli_overrides=_build_cli_overrides(args),
         )
+        if args.collect_samples is not None:
+            if not (1 <= args.collect_samples <= 20):
+                raise AgentConfigError("--collect-samples must be between 1 and 20.")
+            if args.sample_delay_seconds < 0.0 or args.sample_delay_seconds > 60.0:
+                raise AgentConfigError("--sample-delay-seconds must be between 0 and 60.")
         known_secrets = (config.agent_token.get_secret_value(),)
         logger = configure_agent_logging(
             level=config.log_level,
@@ -201,11 +206,6 @@ def main(
             return int(ExitCode.OK)
 
         if args.collect_samples is not None:
-            if not (1 <= args.collect_samples <= 20):
-                raise AgentConfigError("--collect-samples must be between 1 and 20.")
-            if args.sample_delay_seconds < 0.0 or args.sample_delay_seconds > 60.0:
-                raise AgentConfigError("--sample-delay-seconds must be between 0 and 60.")
-
             async def _collect_n() -> list[dict[str, Any]]:
                 collected: list[dict[str, Any]] = []
                 for idx in range(args.collect_samples):

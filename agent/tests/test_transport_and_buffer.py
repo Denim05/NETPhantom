@@ -35,6 +35,11 @@ from netphantom_agent.payload import (
     map_diagnostic_snapshot_to_record,
     map_system_snapshot_to_record,
 )
+from netphantom_agent.platform import (
+    HostEnvironmentInfo,
+    PacketCaptureCapability,
+    PlatformNetworkAdapter,
+)
 from netphantom_agent.probes.models import (
     ConnectivityClassification,
     ConnectivityState,
@@ -366,7 +371,64 @@ async def test_lifecycle_halts_cleanly_on_revoked_token_and_redacts_logs(tmp_pat
         http_transport=httpx.MockTransport(_reject),
         logger=logger,
     )
-    manager = AgentLifecycleManager(cfg, logger=logger, buffer=buf, transport=transport)
+    class _StubLifecycleAdapter(PlatformNetworkAdapter):
+        @property
+        def platform_name(self) -> str:
+            return "windows"
+
+        def resolve_default_data_dir(self) -> Path:
+            return tmp_path
+
+        def detect_environment(
+            self, *, data_dir: Path | None = None, packet_opted_in: bool = False
+        ) -> HostEnvironmentInfo:
+            resolved = data_dir or tmp_path
+            return HostEnvironmentInfo(
+                os_name="Windows",
+                os_version="10.0.22631",
+                architecture="AMD64",
+                python_version="3.13.14",
+                hostname="stub-host",
+                is_admin=False,
+                data_dir=str(resolved),
+                data_dir_writable=True,
+                psutil_available=True,
+                dnspython_available=True,
+                ping_executable="C:\\Windows\\System32\\PING.EXE",
+                packet_capture=self.detect_packet_capture_capability(
+                    opted_in=packet_opted_in
+                ),
+                warnings=(),
+            )
+
+        def locate_ping_executable(self) -> str | None:
+            return "C:\\Windows\\System32\\PING.EXE"
+
+        async def get_default_gateway(self) -> str | None:
+            return None
+
+        async def get_system_dns_resolvers(self) -> list[str]:
+            return ["1.1.1.1"]
+
+        async def ping_host(self, target: str, *, count: int = 4, timeout_ms: int = 1500) -> Any:
+            raise AssertionError("ping_host should not be called in revoked-token lifecycle test")
+
+        def detect_packet_capture_capability(
+            self, opted_in: bool = False
+        ) -> PacketCaptureCapability:
+            return PacketCaptureCapability(
+                available=False,
+                opted_in=opted_in,
+                reason="Disabled in unit test",
+            )
+
+    manager = AgentLifecycleManager(
+        cfg,
+        adapter=_StubLifecycleAdapter(),
+        logger=logger,
+        buffer=buf,
+        transport=transport,
+    )
     manager.initialize()
     await asyncio.wait_for(
         manager.run(max_runtime_seconds=5.0, install_signals=False),

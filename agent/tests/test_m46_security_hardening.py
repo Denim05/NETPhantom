@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 from datetime import UTC, datetime
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from netphantom_agent.buffer import OfflineRingBuffer
 from netphantom_agent.cli import main
@@ -17,6 +17,7 @@ from netphantom_agent.metrics.models import (
     SystemMetricsSnapshot,
 )
 from netphantom_agent.payload import map_system_snapshot_to_record
+from netphantom_agent.platform import PlatformNetworkAdapter
 
 
 def test_cli_scrubs_secrets_on_unexpected_runtime_exception(tmp_path: Path) -> None:
@@ -38,6 +39,7 @@ def test_cli_scrubs_secrets_on_unexpected_runtime_exception(tmp_path: Path) -> N
             },
             stdout=out_buf,
             stderr=err_buf,
+            adapter=MagicMock(spec=PlatformNetworkAdapter),
         )
 
     assert rc != 0
