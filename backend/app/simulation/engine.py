@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 import random
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -30,6 +31,8 @@ from app.simulation.models import (
     TopologyNodeDTO,
 )
 from app.simulation.validator import validate_topology
+
+CHECKPOINT_VERSION = 1
 
 
 class SimulationValidationError(ValueError):
@@ -159,6 +162,84 @@ class SimulationWorld:
         self._status = "IDLE"
         self._active_faults.clear()
         self._last_frame = None
+
+    def export_checkpoint(self) -> dict[str, Any]:
+        """Export a strictly blind, JSON-serializable PRNG checkpoint (ADR-012 safe).
+
+        Contains ONLY checkpoint version, tick, seed, and Mersenne Twister PRNG state.
+        NEVER includes active fault IDs, fault types, or fault parameters.
+        """
+        state_version, mt_state, gauss_next = self._rng.getstate()
+        return {
+            "version": CHECKPOINT_VERSION,
+            "tick": self._tick,
+            "seed": self._seed,
+            "rng_state": [int(state_version), [int(x) for x in mt_state], gauss_next],
+        }
+
+    def restore_checkpoint(self, checkpoint: Mapping[str, Any]) -> bool:
+        """Validate and atomically restore a blind PRNG checkpoint.
+
+        Returns True on success, or False without mutating world state if the
+        checkpoint is malformed, incompatible, or corrupted (caller falls back to
+        full deterministic replay from tick 0).
+        """
+        if not isinstance(checkpoint, Mapping):
+            return False
+        if checkpoint.get("version") != CHECKPOINT_VERSION:
+            return False
+
+        cp_tick = checkpoint.get("tick")
+        cp_seed = checkpoint.get("seed")
+        if (
+            not isinstance(cp_tick, int)
+            or isinstance(cp_tick, bool)
+            or cp_tick < 0
+            or not isinstance(cp_seed, int)
+            or isinstance(cp_seed, bool)
+            or cp_seed != self._seed
+        ):
+            return False
+
+        rng_state = checkpoint.get("rng_state")
+        if not isinstance(rng_state, (list, tuple)) or len(rng_state) != 3:
+            return False
+
+        state_version, mt_words, gauss_next = rng_state
+        if (
+            not isinstance(state_version, int)
+            or isinstance(state_version, bool)
+            or state_version != 3
+        ):
+            return False
+        if not isinstance(mt_words, (list, tuple)) or len(mt_words) != 625:
+            return False
+        for idx, word in enumerate(mt_words):
+            if not isinstance(word, int) or isinstance(word, bool):
+                return False
+            if idx < 624 and not (0 <= word <= 0xFFFFFFFF):
+                return False
+            if idx == 624 and not (0 <= word <= 624):
+                return False
+        if gauss_next is not None:
+            if (
+                not isinstance(gauss_next, (int, float))
+                or isinstance(gauss_next, bool)
+                or not math.isfinite(float(gauss_next))
+            ):
+                return False
+            gauss_next = float(gauss_next)
+
+        candidate_rng = random.Random(self._seed)  # noqa: S311 - deterministic sim PRNG
+        try:
+            candidate_rng.setstate((state_version, tuple(mt_words), gauss_next))
+        except (TypeError, ValueError):
+            return False
+
+        self._rng = candidate_rng
+        self._tick = cp_tick
+        self._last_frame = None
+        return True
 
     def inject_fault(self, fault: FaultSpec) -> None:
         """Validate target compatibility against topology and activate a deterministic fault."""

@@ -22,9 +22,50 @@ import type {
   FaultInjectRequest,
   NetworkCreateRequest,
   SessionStateResponse,
+  SessionSummaryResponse,
   SimControlAction,
 } from "@/lib/types";
+import { ApiError } from "@/lib/api-client";
 import { usePhantomSimStore } from "@/stores/phantomsim-store";
+
+/**
+ * Deterministically pick the single authoritative active session (RUNNING > PAUSED,
+ * then most recent `last_activity_at`, then `session_id` tie-breaker).
+ * If `preferredNetworkId` is provided (e.g. deep-link), match that network first.
+ */
+export function selectAuthoritativeActiveSession(
+  sessions: SessionSummaryResponse[],
+  preferredNetworkId?: string | null,
+): SessionSummaryResponse | null {
+  const eligible = sessions.filter(
+    (s) => s.status === "RUNNING" || s.status === "PAUSED",
+  );
+  if (eligible.length === 0) return null;
+
+  const sortDeterministic = (list: SessionSummaryResponse[]) =>
+    [...list].sort((a, b) => {
+      if (a.status !== b.status) {
+        return a.status === "RUNNING" ? -1 : 1;
+      }
+      const timeDiff =
+        Date.parse(b.last_activity_at) - Date.parse(a.last_activity_at);
+      if (Number.isFinite(timeDiff) && timeDiff !== 0) {
+        return timeDiff;
+      }
+      return a.session_id.localeCompare(b.session_id);
+    });
+
+  if (preferredNetworkId) {
+    const matchingNetwork = eligible.filter(
+      (s) => s.network_id === preferredNetworkId,
+    );
+    if (matchingNetwork.length > 0) {
+      return sortDeterministic(matchingNetwork)[0];
+    }
+  }
+
+  return sortDeterministic(eligible)[0];
+}
 
 export function PhantomSimPage() {
   const queryClient = useQueryClient();
@@ -82,6 +123,7 @@ export function PhantomSimPage() {
   const [inspectorOpen, setInspectorOpen] = React.useState(true);
   const [renderEngine, setRenderEngine] = React.useState<"3d" | "2d" | "static">("3d");
   const [actionError, setActionError] = React.useState<string | null>(null);
+  const restoredSessionOnMountRef = React.useRef(false);
 
   // Detect viewport >= 768px so mobile NEVER even mounts SpatialNetworkCanvas / Three.js
   const [isDesktopViewport, setIsDesktopViewport] = React.useState<boolean>(() =>
@@ -104,12 +146,76 @@ export function PhantomSimPage() {
 
   const networks = networksQuery.data?.items ?? [];
 
-  // Auto-select first preset once loaded if none selected
+  // 1b. Authoritative active-session discovery on mount (P55-F03):
+  // Always query backend for current actor's RUNNING/PAUSED sessions so browser
+  // refreshes reattach cleanly without trusting stale client state or creating duplicates.
+  const activeSessionsQuery = useQuery({
+    queryKey: ["sim", "sessions", "active-restore"],
+    queryFn: () => api.listSimSessions({ limit: 20, offset: 0 }),
+    staleTime: 0,
+    refetchOnMount: "always",
+    retry: false,
+  });
+
   React.useEffect(() => {
-    if (!selectedNetworkId && networks.length > 0) {
+    if (restoredSessionOnMountRef.current) return;
+    if (activeSessionsQuery.isPending) return;
+    restoredSessionOnMountRef.current = true;
+
+    if (activeSessionsQuery.isError) {
+      // Do not block the workspace or fabricate a session if backend is unavailable.
+      return;
+    }
+
+    const sessions = activeSessionsQuery.data?.items ?? [];
+    const preferredNetId = pendingDeepLink?.networkId ?? selectedNetworkId;
+
+    // If an activeSessionId is already in store, verify it is still active on the backend
+    if (activeSessionId) {
+      const stillActive = sessions.find(
+        (s) =>
+          s.session_id === activeSessionId &&
+          (s.status === "RUNNING" || s.status === "PAUSED"),
+      );
+      if (stillActive) {
+        if (selectedNetworkId !== stillActive.network_id) {
+          setSelectedNetworkId(stillActive.network_id);
+        }
+        return;
+      }
+      // Stale client session ID is no longer active on backend — clear before reattaching
+      setActiveSessionId(null);
+    }
+
+    const authoritative = selectAuthoritativeActiveSession(sessions, preferredNetId);
+    if (authoritative) {
+      // If a deep-link targets a different network, honor the deep-link's network choice
+      if (pendingDeepLink && pendingDeepLink.networkId !== authoritative.network_id) {
+        return;
+      }
+      setSelectedNetworkId(authoritative.network_id);
+      setActiveSessionId(authoritative.session_id);
+    }
+  }, [
+    activeSessionsQuery.isPending,
+    activeSessionsQuery.isError,
+    activeSessionsQuery.data,
+    activeSessionId,
+    selectedNetworkId,
+    pendingDeepLink,
+    setActiveSessionId,
+    setSelectedNetworkId,
+  ]);
+
+  // Auto-select first preset once loaded if none selected (only AFTER mount session discovery
+  // finishes, and checking live store state so we never overwrite a restored session's network)
+  React.useEffect(() => {
+    if (activeSessionsQuery.isPending) return;
+    const currentSelected = usePhantomSimStore.getState().selectedNetworkId;
+    if (!currentSelected && networks.length > 0) {
       setSelectedNetworkId(networks[0].id);
     }
-  }, [networks, selectedNetworkId, setSelectedNetworkId]);
+  }, [activeSessionsQuery.isPending, networks, selectedNetworkId, setSelectedNetworkId]);
 
   // 2. Fetch full selected topology detail (nodes, links, hardware profiles)
   const networkDetailQuery = useQuery({
@@ -124,11 +230,33 @@ export function PhantomSimPage() {
     queryKey: ["sim", "session", activeSessionId],
     queryFn: () => api.getSimSessionState(activeSessionId!),
     enabled: Boolean(activeSessionId),
+    retry: (failureCount, err) => {
+      if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
+        return false;
+      }
+      return failureCount < 1;
+    },
     refetchInterval: (query) => {
       const data = query.state.data as SessionStateResponse | undefined;
       return data?.status === "RUNNING" ? 2000 : false;
     },
   });
+
+  // Handle expired / inaccessible session gracefully (clear stale handle without crashing)
+  React.useEffect(() => {
+    if (!activeSessionId || !sessionStateQuery.isError) return;
+    const err = sessionStateQuery.error;
+    if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
+      clearSessionFaultHandles(activeSessionId);
+      setActiveSessionId(null);
+      setActionError(
+        err.status === 403
+          ? "Previously attached simulation session is no longer accessible for this account."
+          : "Previously attached simulation session expired or was removed.",
+      );
+    }
+  }, [activeSessionId, sessionStateQuery.isError, sessionStateQuery.error, clearSessionFaultHandles, setActiveSessionId]);
+
   const sessionState =
     sessionStateQuery.data && sessionStateQuery.data.network_id === selectedNetworkId
       ? sessionStateQuery.data

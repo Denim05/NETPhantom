@@ -67,12 +67,16 @@ logger = logging.getLogger("netphantom.simulation")
 MAX_CATCHUP_TICKS = 10
 IDLE_AUTO_PAUSE_SECONDS = 900.0  # 15 minutes (SIM-009, ADR-014)
 MAX_CACHED_WORLDS = 32
+CHECKPOINT_INTERVAL_TICKS = 50
+MAX_CHECKPOINTS_PER_NETWORK = 16
+_CHECKPOINTS_KEY = "_session_checkpoints"
 
 
 @dataclass
 class _CachedWorld:
     world: SimulationWorld
     last_tick_monotonic: float
+    last_pre_step_checkpoint: dict[str, Any] | None = None
 
 
 _world_cache: OrderedDict[UUID, _CachedWorld] = OrderedDict()
@@ -420,6 +424,41 @@ class SimulationService:
     # Deterministic World Cache & Restart Reconstruction (ADR-014)
     # ------------------------------------------------------------------
 
+    def _save_session_checkpoint(
+        self,
+        net: SimulatedNetwork,
+        session_id: UUID,
+        checkpoint: dict[str, Any] | None,
+    ) -> None:
+        """Persist a bounded, strictly blind PRNG checkpoint in canvas_viewport (zero migration)."""
+        if checkpoint is None:
+            return
+        cp_tick = checkpoint.get("tick")
+        if not isinstance(cp_tick, int) or isinstance(cp_tick, bool) or cp_tick <= 0:
+            return
+        vp = dict(net.canvas_viewport or {})
+        raw_cps = vp.get(_CHECKPOINTS_KEY)
+        checkpoints: dict[str, Any] = dict(raw_cps) if isinstance(raw_cps, dict) else {}
+        key = str(session_id)
+        checkpoints.pop(key, None)
+        checkpoints[key] = checkpoint
+        while len(checkpoints) > MAX_CHECKPOINTS_PER_NETWORK:
+            oldest_key = next(iter(checkpoints))
+            checkpoints.pop(oldest_key, None)
+        vp[_CHECKPOINTS_KEY] = checkpoints
+        net.canvas_viewport = vp
+
+    def _clear_session_checkpoint(self, net: SimulatedNetwork, session_id: UUID) -> None:
+        """Remove any persisted checkpoint for a session (called on RESET)."""
+        vp = dict(net.canvas_viewport or {})
+        raw_cps = vp.get(_CHECKPOINTS_KEY)
+        if not isinstance(raw_cps, dict):
+            return
+        checkpoints = dict(raw_cps)
+        if checkpoints.pop(str(session_id), None) is not None:
+            vp[_CHECKPOINTS_KEY] = checkpoints
+            net.canvas_viewport = vp
+
     async def _get_or_reconstruct_world(
         self, sim_session: MonitoringSession
     ) -> tuple[_CachedWorld, dict[UUID, str], dict[UUID, str]]:
@@ -452,6 +491,7 @@ class SimulationService:
         all_faults = await self._fault_truth.list_all_faults(sim_session.id)
         faults_by_inject_tick: dict[int, list[FaultSpec]] = {}
         clears_by_tick: dict[int, list[str]] = {}
+        fault_records: list[tuple[Any, FaultSpec]] = []
         for row in all_faults:
             spec = FaultSpec(
                 fault_id=str(row.id),
@@ -465,24 +505,57 @@ class SimulationService:
                 parameters=dict(row.parameters or {}),
                 injected_at_tick=row.injected_at_tick,
             )
+            fault_records.append((row, spec))
             faults_by_inject_tick.setdefault(row.injected_at_tick, []).append(spec)
             if not row.is_active and row.cleared_at_tick is not None:
                 clears_by_tick.setdefault(row.cleared_at_tick, []).append(spec.fault_id)
 
-        # Replay up to current_tick deterministically to restore exact PRNG & fault state
-        for spec in faults_by_inject_tick.get(0, []):
-            world.inject_fault(spec)
-        for fid in clears_by_tick.get(0, []):
-            world.clear_fault(fid)
+        # Attempt O(1) blind PRNG checkpoint restoration (bounded tail replay <= 50 ticks).
+        # Falls back cleanly to full deterministic replay from tick 0 if missing/corrupted/stale.
+        start_tick = 1
+        restored_from_checkpoint = False
+        raw_cps = (net.canvas_viewport or {}).get(_CHECKPOINTS_KEY)
+        if isinstance(raw_cps, dict) and sim_session.current_tick > 0:
+            candidate_cp = raw_cps.get(str(sim_session.id))
+            if isinstance(candidate_cp, dict):
+                cp_tick = candidate_cp.get("tick")
+                if (
+                    isinstance(cp_tick, int)
+                    and not isinstance(cp_tick, bool)
+                    and 0 < cp_tick < sim_session.current_tick
+                    and world.restore_checkpoint(candidate_cp)
+                ):
+                    for row, spec in fault_records:
+                        if row.injected_at_tick <= cp_tick and (
+                            row.is_active
+                            or row.cleared_at_tick is None
+                            or row.cleared_at_tick > cp_tick
+                        ):
+                            world.inject_fault(spec)
+                    start_tick = cp_tick + 1
+                    restored_from_checkpoint = True
 
-        for t in range(1, sim_session.current_tick + 1):
+        if not restored_from_checkpoint:
+            for spec in faults_by_inject_tick.get(0, []):
+                world.inject_fault(spec)
+            for fid in clears_by_tick.get(0, []):
+                world.clear_fault(fid)
+
+        last_pre_step_cp: dict[str, Any] | None = None
+        for t in range(start_tick, sim_session.current_tick + 1):
+            if t == sim_session.current_tick and world.tick > 0:
+                last_pre_step_cp = world.export_checkpoint()
             world.step()
             for spec in faults_by_inject_tick.get(t, []):
                 world.inject_fault(spec)
             for fid in clears_by_tick.get(t, []):
                 world.clear_fault(fid)
 
-        entry = _CachedWorld(world=world, last_tick_monotonic=time.monotonic())
+        entry = _CachedWorld(
+            world=world,
+            last_tick_monotonic=time.monotonic(),
+            last_pre_step_checkpoint=last_pre_step_cp,
+        )
         _cache_put(sim_session.id, entry)
         return entry, node_id_to_key, link_id_to_key
 
@@ -521,14 +594,24 @@ class SimulationService:
 
         dev_by_key = await self._repo.get_device_ids_by_node_key(sim_session.simulated_network_id)
         last_frame: TickTelemetryFrame | None = entry.world.last_frame
+        checkpoint_to_persist: dict[str, Any] | None = None
         for _ in range(bounded):
+            pre_step_cp = entry.world.export_checkpoint() if entry.world.tick > 0 else None
             last_frame = entry.world.step()
+            entry.last_pre_step_checkpoint = pre_step_cp
+            if pre_step_cp is not None and last_frame.tick % CHECKPOINT_INTERVAL_TICKS == 0:
+                checkpoint_to_persist = pre_step_cp
             await self._repo.persist_tick_frame(
                 sim_session=sim_session,
                 device_id_by_node_key=dev_by_key,
                 frame=last_frame,
             )
             self._publish_blind_tick_event(sim_session, last_frame)
+
+        if checkpoint_to_persist is not None:
+            net = await self._repo.get_network(sim_session.simulated_network_id)
+            if net is not None:
+                self._save_session_checkpoint(net, sim_session.id, checkpoint_to_persist)
 
         entry.last_tick_monotonic = time.monotonic()
         return bounded, last_frame
@@ -553,6 +636,15 @@ class SimulationService:
         if idle_seconds >= IDLE_AUTO_PAUSE_SECONDS:
             sim_session.status = SessionStatus.PAUSED
             entry.world.set_status("PAUSED")
+            if (
+                sim_session.simulated_network_id is not None
+                and entry.last_pre_step_checkpoint is not None
+            ):
+                net = await self._repo.get_network(sim_session.simulated_network_id)
+                if net is not None:
+                    self._save_session_checkpoint(
+                        net, sim_session.id, entry.last_pre_step_checkpoint
+                    )
             await self._session.flush()
             logger.info(
                 "Simulation auto-paused after idle window",
@@ -751,6 +843,15 @@ class SimulationService:
             sim_session.status = SessionStatus.PAUSED
             sim_session.last_activity_at = datetime.now(UTC)
             entry.world.set_status("PAUSED")
+            if (
+                sim_session.simulated_network_id is not None
+                and entry.last_pre_step_checkpoint is not None
+            ):
+                net = await self._repo.get_network(sim_session.simulated_network_id)
+                if net is not None:
+                    self._save_session_checkpoint(
+                        net, sim_session.id, entry.last_pre_step_checkpoint
+                    )
         elif action == "STEP":
             if sim_session.status in {
                 SessionStatus.STOPPED,
@@ -767,12 +868,25 @@ class SimulationService:
                 sim_session.ended_at = datetime.now(UTC)
                 sim_session.last_activity_at = sim_session.ended_at
                 entry.world.set_status("STOPPED")
+                if (
+                    sim_session.simulated_network_id is not None
+                    and entry.last_pre_step_checkpoint is not None
+                ):
+                    net = await self._repo.get_network(sim_session.simulated_network_id)
+                    if net is not None:
+                        self._save_session_checkpoint(
+                            net, sim_session.id, entry.last_pre_step_checkpoint
+                        )
                 _cache_evict(sim_session.id)
         elif action == "RESET":
             await self._fault_truth.deactivate_all_for_session(
                 sim_session.id, cleared_at_tick=sim_session.current_tick
             )
             await self._repo.clear_session_metrics(sim_session.id)
+            if sim_session.simulated_network_id is not None:
+                net = await self._repo.get_network(sim_session.simulated_network_id)
+                if net is not None:
+                    self._clear_session_checkpoint(net, sim_session.id)
             now = datetime.now(UTC)
             sim_session.current_tick = 0
             sim_session.status = SessionStatus.PAUSED
@@ -781,6 +895,7 @@ class SimulationService:
             sim_session.ended_at = None
             entry.world.reset(seed=sim_session.prng_seed, started_at_utc=now)
             entry.world.set_status("PAUSED")
+            entry.last_pre_step_checkpoint = None
             frame = None
 
         await self._session.commit()

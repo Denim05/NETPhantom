@@ -22,6 +22,7 @@ from app.models.enums import (
     SessionStatus,
     WorkflowStatus,
 )
+from app.models.simulation import SimulatedNetwork, SimulationNode
 from app.models.telemetry import MonitoringSession, NetworkMetric
 from app.schemas.telemetry import (
     OverviewTelemetryResponse,
@@ -158,38 +159,82 @@ class TelemetryService:
             last_updated_at=last_updated,
         )
 
-    async def _build_simulated_overview(self) -> SimulatedOverviewBlock:
-        running_sessions = list(
-            (
-                await self._session.execute(
-                    select(MonitoringSession).where(
-                        MonitoringSession.source_type == DataSourceType.SIMULATED_ENGINE,
-                        MonitoringSession.status.in_([SessionStatus.RUNNING, SessionStatus.PAUSED]),
-                    )
-                )
+    async def _build_simulated_overview(
+        self, principal: ActorPrincipal
+    ) -> SimulatedOverviewBlock:
+        # P55-F01: Strictly scope simulated sessions by authenticated principal (no leakage)
+        sess_stmt = select(MonitoringSession).where(
+            MonitoringSession.source_type == DataSourceType.SIMULATED_ENGINE,
+            MonitoringSession.status.in_([SessionStatus.RUNNING, SessionStatus.PAUSED]),
+        )
+        if principal.is_demo:
+            sess_stmt = sess_stmt.where(MonitoringSession.is_demo_sandbox.is_(True))
+        elif not principal.is_admin:
+            sess_stmt = sess_stmt.where(
+                MonitoringSession.is_demo_sandbox.is_(False),
+                MonitoringSession.created_by_user_id == principal.user_id,
             )
-            .scalars()
-            .all()
-        )
-        virtual_nodes = int(
-            (
-                await self._session.execute(
-                    select(func.count(Device.id)).where(
-                        Device.source_type == DataSourceType.SIMULATED_ENGINE
+
+        running_sessions = list((await self._session.execute(sess_stmt)).scalars().all())
+
+        # Scope virtual_nodes to networks visible to this principal (presets + actor-owned custom)
+        all_nets = list((await self._session.execute(select(SimulatedNetwork))).scalars().all())
+        visible_net_ids: list[UUID] = []
+        for net in all_nets:
+            if net.is_preset or principal.is_admin:
+                visible_net_ids.append(net.id)
+            elif principal.is_demo:
+                if (net.canvas_viewport or {}).get("_demo_owner") == principal.subject_id:
+                    visible_net_ids.append(net.id)
+            elif principal.user_id is not None and net.owner_user_id == principal.user_id:
+                visible_net_ids.append(net.id)
+
+        if visible_net_ids:
+            virtual_nodes = int(
+                (
+                    await self._session.execute(
+                        select(func.count(Device.id))
+                        .join(SimulationNode, SimulationNode.id == Device.simulation_node_id)
+                        .where(
+                            Device.source_type == DataSourceType.SIMULATED_ENGINE,
+                            SimulationNode.network_id.in_(visible_net_ids),
+                        )
                     )
-                )
-            ).scalar_one()
+                ).scalar_one()
+            )
+        else:
+            virtual_nodes = 0
+
+        all_actor_sess_stmt = select(MonitoringSession.id).where(
+            MonitoringSession.source_type == DataSourceType.SIMULATED_ENGINE
         )
-        active_incidents = int(
-            (
-                await self._session.execute(
-                    select(func.count(Incident.id)).where(
-                        Incident.source_type == DataSourceType.SIMULATED_ENGINE,
-                        Incident.status.in_([WorkflowStatus.OPEN, WorkflowStatus.INVESTIGATING]),
+        if principal.is_demo:
+            all_actor_sess_stmt = all_actor_sess_stmt.where(
+                MonitoringSession.is_demo_sandbox.is_(True)
+            )
+        elif not principal.is_admin:
+            all_actor_sess_stmt = all_actor_sess_stmt.where(
+                MonitoringSession.is_demo_sandbox.is_(False),
+                MonitoringSession.created_by_user_id == principal.user_id,
+            )
+        actor_session_ids = list((await self._session.execute(all_actor_sess_stmt)).scalars().all())
+
+        if actor_session_ids:
+            active_incidents = int(
+                (
+                    await self._session.execute(
+                        select(func.count(Incident.id)).where(
+                            Incident.source_type == DataSourceType.SIMULATED_ENGINE,
+                            Incident.session_id.in_(actor_session_ids),
+                            Incident.status.in_(
+                                [WorkflowStatus.OPEN, WorkflowStatus.INVESTIGATING]
+                            ),
+                        )
                     )
-                )
-            ).scalar_one()
-        )
+                ).scalar_one()
+            )
+        else:
+            active_incidents = 0
 
         if not running_sessions:
             return SimulatedOverviewBlock(
@@ -235,7 +280,7 @@ class TelemetryService:
 
     async def get_overview(self, *, principal: ActorPrincipal) -> OverviewTelemetryResponse:
         real_block = await self._build_real_overview(principal)
-        sim_block = await self._build_simulated_overview()
+        sim_block = await self._build_simulated_overview(principal)
         return OverviewTelemetryResponse(
             generated_at=datetime.now(UTC),
             real=real_block,
