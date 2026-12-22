@@ -16,6 +16,10 @@ strict = true
 warn_unused_ignores = true
 exclude = ["alembic/"]
 
+[[tool.mypy.overrides]]
+module = ["networkx", "networkx.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
