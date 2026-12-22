@@ -148,22 +148,24 @@ function RackChassisBase({
   );
 }
 
-function HardwareModelMesh({
+export function HardwareModelMesh({
   assetId,
   status,
   m,
   reducedMotion,
+  disableFloat = false,
 }: {
   assetId: HardwareAssetId;
   status: HardwareVisualState;
   m: NetPhantomPbrMaterials;
   reducedMotion: boolean;
+  disableFloat?: boolean;
 }) {
   const rootRef = React.useRef<THREE.Group>(null);
   const isOnline = status === "ONLINE";
 
   useFrame((state) => {
-    if (!rootRef.current || reducedMotion) return;
+    if (!rootRef.current || reducedMotion || disableFloat) return;
     const t = state.clock.getElapsedTime();
     rootRef.current.position.y = Math.sin(t * 0.85) * 0.02;
     rootRef.current.rotation.y = Math.sin(t * 0.32) * 0.045;

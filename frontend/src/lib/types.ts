@@ -264,3 +264,312 @@ export interface RealtimePollResponse {
   suggested_poll_interval_ms: number;
   events: RealtimeEventEnvelope[];
 }
+
+// ---------------------------------------------------------------------------
+// Phase 5 — PhantomSim Simulation API Contracts (Milestone 5.2 / 5.3)
+// ---------------------------------------------------------------------------
+
+export type SimNodeType = "endpoint" | "router" | "server" | "dns_service";
+export type SimLinkState = "UP" | "DEGRADED" | "DOWN";
+export type SimSessionStatus = "RUNNING" | "PAUSED" | "STOPPED";
+export type SimControlAction = "START" | "PAUSE" | "RESUME" | "STEP" | "STOP" | "RESET";
+export type SimFaultType =
+  | "DNS_FAILURE"
+  | "PACKET_LOSS"
+  | "LATENCY_SPIKE"
+  | "LINK_CONGESTION"
+  | "CONNECTION_FAILURE";
+
+export type SimHardwareProfileId =
+  | "NP-3D-GW-01"
+  | "NP-3D-RTR-01"
+  | "NP-3D-SW-01"
+  | "NP-3D-FW-01"
+  | "NP-3D-RACK-01"
+  | "NP-3D-SRV-01"
+  | "NP-3D-AP-01"
+  | "NP-3D-WS-01"
+  | "NP-3D-LAP-01"
+  | "NP-3D-IOT-01";
+
+export interface SimulationNodeInput {
+  node_key: string;
+  label: string;
+  node_type: SimNodeType;
+  ip_label: string;
+  pos_x?: number;
+  pos_y?: number;
+  base_latency_ms?: number;
+  capacity_mbps?: number;
+  dns_node_key?: string | null;
+  target_server_keys?: string[];
+  traffic_demand_mbps?: number;
+  is_gateway?: boolean;
+  default_rcode?: string;
+  config?: Record<string, unknown>;
+}
+
+export interface SimulationLinkInput {
+  link_key: string;
+  source_node_key: string;
+  target_node_key: string;
+  bandwidth_mbps?: number;
+  base_latency_ms?: number;
+  base_jitter_ms?: number;
+  base_packet_loss_pct?: number;
+  initial_state?: SimLinkState;
+}
+
+export interface SimulationNodeResponse {
+  id: string;
+  device_id: string | null;
+  node_key: string;
+  label: string;
+  node_type: SimNodeType;
+  ip_label: string;
+  pos_x: number;
+  pos_y: number;
+  base_latency_ms: number;
+  capacity_mbps: number;
+  hardware_profile: SimHardwareProfileId;
+  dns_node_key: string | null;
+  target_server_keys: string[];
+  traffic_demand_mbps: number;
+  is_gateway: boolean;
+  default_rcode: string;
+  config: Record<string, unknown>;
+}
+
+export interface SimulationLinkResponse {
+  id: string;
+  link_key: string;
+  source_node_id: string;
+  target_node_id: string;
+  source_node_key: string;
+  target_node_key: string;
+  bandwidth_mbps: number;
+  base_latency_ms: number;
+  base_jitter_ms: number;
+  base_packet_loss_pct: number;
+  initial_state: SimLinkState;
+}
+
+export interface TopologyValidationIssue {
+  code: string;
+  message: string;
+  entity_key: string | null;
+}
+
+export interface NetworkSummaryResponse {
+  id: string;
+  source_type: "SIMULATED_ENGINE";
+  name: string;
+  description: string;
+  is_preset: boolean;
+  preset_key: string | null;
+  schema_version: string;
+  default_seed: number;
+  node_count: number;
+  link_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NetworkListResponse {
+  source_type: "SIMULATED_ENGINE";
+  items: NetworkSummaryResponse[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface NetworkDetailResponse {
+  id: string;
+  source_type: "SIMULATED_ENGINE";
+  name: string;
+  description: string;
+  is_preset: boolean;
+  preset_key: string | null;
+  schema_version: string;
+  default_seed: number;
+  canvas_viewport: Record<string, unknown>;
+  nodes: SimulationNodeResponse[];
+  links: SimulationLinkResponse[];
+  warnings: TopologyValidationIssue[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NetworkCreateRequest {
+  name: string;
+  description?: string;
+  default_seed?: number;
+  canvas_viewport?: Record<string, unknown>;
+  nodes: SimulationNodeInput[];
+  links: SimulationLinkInput[];
+}
+
+export interface NetworkUpdateRequest {
+  name: string;
+  description?: string;
+  default_seed?: number;
+  canvas_viewport?: Record<string, unknown> | null;
+  nodes: SimulationNodeInput[];
+  links: SimulationLinkInput[];
+}
+
+export interface NetworkCloneRequest {
+  name?: string | null;
+}
+
+export interface SessionCreateRequest {
+  network_id: string;
+  prng_seed?: number | null;
+  tick_interval_ms?: number;
+  speed_multiplier?: 1 | 2 | 5;
+  auto_start?: boolean;
+}
+
+export interface SessionControlRequest {
+  action?: SimControlAction;
+  speed_multiplier?: 1 | 2 | 5;
+}
+
+export interface SessionSummaryResponse {
+  session_id: string;
+  network_id: string;
+  source_type: "SIMULATED_ENGINE";
+  status: SimSessionStatus;
+  current_tick: number;
+  prng_seed: number;
+  tick_interval_ms: number;
+  speed_multiplier: number;
+  is_demo_sandbox: boolean;
+  started_at: string;
+  last_activity_at: string;
+  ended_at: string | null;
+}
+
+export interface SessionListResponse {
+  source_type: "SIMULATED_ENGINE";
+  items: SessionSummaryResponse[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface TickNodeMetric {
+  node_key: string;
+  node_type: SimNodeType;
+  source_type: "SIMULATED_ENGINE";
+  recorded_at: string;
+  operational_state: SimLinkState;
+  latency_avg_ms: number | null;
+  latency_p95_ms: number | null;
+  jitter_ms: number | null;
+  packet_loss_pct: number | null;
+  gateway_rtt_ms: number | null;
+  gateway_loss_pct: number | null;
+  dns_rtt_ms: number | null;
+  dns_rcode: string | null;
+  dns_resolver: string | null;
+  internet_reachable: boolean | null;
+  throughput_rx_kbps: number | null;
+  throughput_tx_kbps: number | null;
+  interface_errors: number;
+  link_utilization_pct: number | null;
+  connection_failures: number;
+  probe_details: Record<string, unknown>;
+}
+
+export interface TickLinkStatus {
+  link_key: string;
+  source_node_key: string;
+  target_node_key: string;
+  effective_state: SimLinkState;
+  bandwidth_mbps: number;
+  active_load_mbps: number;
+  utilization_pct: number;
+  effective_latency_ms: number | null;
+  effective_jitter_ms: number | null;
+  effective_loss_pct: number;
+  queue_delay_ms: number;
+}
+
+/** Strictly ADR-012 blind observable simulation state (zero fault_id or fault_type). */
+export interface SessionStateResponse {
+  session_id: string;
+  network_id: string;
+  source_type: "SIMULATED_ENGINE";
+  status: SimSessionStatus;
+  current_tick: number;
+  prng_seed: number;
+  tick_interval_ms: number;
+  speed_multiplier: number;
+  auto_paused: boolean;
+  ticks_advanced: number;
+  active_fault_count: number;
+  started_at: string;
+  last_activity_at: string;
+  ended_at: string | null;
+  node_metrics: TickNodeMetric[];
+  link_statuses: TickLinkStatus[];
+}
+
+export interface FaultInjectRequest {
+  target_node_id?: string | null;
+  target_link_id?: string | null;
+  fault_type: SimFaultType;
+  parameters: Record<string, unknown>;
+}
+
+export interface FaultInjectionReceiptResponse {
+  fault_handle_id: string;
+  session_id: string;
+  source_type: "SIMULATED_ENGINE";
+  injected_at_tick: number;
+  is_active: boolean;
+}
+
+export interface FaultClearReceiptResponse {
+  fault_handle_id: string;
+  session_id: string;
+  source_type: "SIMULATED_ENGINE";
+  cleared_at_tick: number | null;
+  is_active: boolean;
+}
+
+export interface ObservableTelemetryItem {
+  id: number;
+  source_type: "SIMULATED_ENGINE";
+  session_id: string;
+  device_id: string;
+  node_key: string;
+  tick: number | null;
+  recorded_at: string;
+  latency_avg_ms: number | null;
+  latency_p95_ms: number | null;
+  jitter_ms: number | null;
+  packet_loss_pct: number | null;
+  gateway_rtt_ms: number | null;
+  gateway_loss_pct: number | null;
+  dns_rtt_ms: number | null;
+  dns_rcode: string | null;
+  dns_resolver: string | null;
+  internet_reachable: boolean | null;
+  throughput_rx_kbps: number | null;
+  throughput_tx_kbps: number | null;
+  interface_errors: number | null;
+  link_utilization_pct: number | null;
+  connection_failures: number;
+  probe_details: Record<string, unknown>;
+}
+
+export interface ObservableTelemetryListResponse {
+  source_type: "SIMULATED_ENGINE";
+  session_id: string;
+  items: ObservableTelemetryItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}

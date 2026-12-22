@@ -11,11 +11,24 @@ import type {
   DataSourceType,
   DeviceListResponse,
   DeviceResponse,
+  FaultClearReceiptResponse,
+  FaultInjectRequest,
+  FaultInjectionReceiptResponse,
   HealthLiveResponse,
   LoginRequest,
+  NetworkCloneRequest,
+  NetworkCreateRequest,
+  NetworkDetailResponse,
+  NetworkListResponse,
+  NetworkUpdateRequest,
+  ObservableTelemetryListResponse,
   OverviewTelemetryResponse,
   ProbeConfig,
   RealtimePollResponse,
+  SessionControlRequest,
+  SessionCreateRequest,
+  SessionListResponse,
+  SessionStateResponse,
   SystemSettingsResponse,
   TelemetrySeriesResponse,
   TimeWindow,
@@ -104,6 +117,10 @@ async function apiRequest<T>(
       requestId: parsed?.error?.request_id ?? response.headers.get("X-Request-ID") ?? undefined,
       details: parsed?.error?.details,
     });
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
   }
 
   return (await response.json()) as T;
@@ -214,4 +231,109 @@ export const api = {
     });
     return apiRequest<RealtimePollResponse>(`/api/v1/realtime/poll?${qs.toString()}`);
   },
+
+  // -------------------------------------------------------------------------
+  // Phase 5 — PhantomSim REST API (`/api/v1/simulations/*`)
+  // -------------------------------------------------------------------------
+
+  listSimNetworks: (params: { limit?: number; offset?: number } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.limit !== undefined) qs.set("limit", String(params.limit));
+    if (params.offset !== undefined) qs.set("offset", String(params.offset));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiRequest<NetworkListResponse>(`/api/v1/simulations/networks${suffix}`);
+  },
+
+  getSimNetwork: (networkId: string) =>
+    apiRequest<NetworkDetailResponse>(
+      `/api/v1/simulations/networks/${encodeURIComponent(networkId)}`,
+    ),
+
+  createSimNetwork: (payload: NetworkCreateRequest) =>
+    apiRequest<NetworkDetailResponse>("/api/v1/simulations/networks", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateSimNetwork: (networkId: string, payload: NetworkUpdateRequest) =>
+    apiRequest<NetworkDetailResponse>(
+      `/api/v1/simulations/networks/${encodeURIComponent(networkId)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  deleteSimNetwork: (networkId: string) =>
+    apiRequest<void>(`/api/v1/simulations/networks/${encodeURIComponent(networkId)}`, {
+      method: "DELETE",
+    }),
+
+  cloneSimNetwork: (networkId: string, payload: NetworkCloneRequest = {}) =>
+    apiRequest<NetworkDetailResponse>(
+      `/api/v1/simulations/networks/${encodeURIComponent(networkId)}/clone`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  listSimSessions: (params: { limit?: number; offset?: number } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.limit !== undefined) qs.set("limit", String(params.limit));
+    if (params.offset !== undefined) qs.set("offset", String(params.offset));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiRequest<SessionListResponse>(`/api/v1/simulations/sessions${suffix}`);
+  },
+
+  createSimSession: (payload: SessionCreateRequest) =>
+    apiRequest<SessionStateResponse>("/api/v1/simulations/sessions", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getSimSessionState: (sessionId: string) =>
+    apiRequest<SessionStateResponse>(
+      `/api/v1/simulations/sessions/${encodeURIComponent(sessionId)}`,
+    ),
+
+  getSimSessionTelemetry: (
+    sessionId: string,
+    params: { device_id?: string; limit?: number; offset?: number } = {},
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.device_id) qs.set("device_id", params.device_id);
+    if (params.limit !== undefined) qs.set("limit", String(params.limit));
+    if (params.offset !== undefined) qs.set("offset", String(params.offset));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiRequest<ObservableTelemetryListResponse>(
+      `/api/v1/simulations/sessions/${encodeURIComponent(sessionId)}/telemetry${suffix}`,
+    );
+  },
+
+  controlSimSession: (sessionId: string, payload: SessionControlRequest) =>
+    apiRequest<SessionStateResponse>(
+      `/api/v1/simulations/sessions/${encodeURIComponent(sessionId)}/control`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  injectSimFault: (sessionId: string, payload: FaultInjectRequest) =>
+    apiRequest<FaultInjectionReceiptResponse>(
+      `/api/v1/simulations/sessions/${encodeURIComponent(sessionId)}/faults`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  clearSimFault: (sessionId: string, faultHandleId: string) =>
+    apiRequest<FaultClearReceiptResponse>(
+      `/api/v1/simulations/sessions/${encodeURIComponent(sessionId)}/faults/${encodeURIComponent(faultHandleId)}`,
+      {
+        method: "DELETE",
+      },
+    ),
 };
