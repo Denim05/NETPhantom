@@ -30,8 +30,16 @@ export function useRealtimePolling(session: AuthSessionResponse | null | undefin
 
     let cancelled = false;
     const channels = session.permissions.can_access_real_agents
-      ? ["real:overview", "anomalies:REAL_AGENT", "sim:session:demo", "anomalies:SIMULATED_ENGINE"]
-      : ["sim:session:demo", "anomalies:SIMULATED_ENGINE"];
+      ? [
+          session.role === "admin"
+            ? "real:overview"
+            : session.user_id
+              ? `real:overview:${session.user_id}`
+              : "anomalies:SIMULATED_ENGINE",
+          "anomalies:REAL_AGENT",
+          "anomalies:SIMULATED_ENGINE",
+        ].filter((ch, idx, arr) => arr.indexOf(ch) === idx)
+      : ["anomalies:SIMULATED_ENGINE"];
 
     const scheduleNext = (delayMs: number) => {
       if (cancelled) return;
@@ -81,6 +89,7 @@ export function useRealtimePolling(session: AuthSessionResponse | null | undefin
             void qc.invalidateQueries({ queryKey: ["telemetry", "series"] });
             void qc.invalidateQueries({ queryKey: ["agents"] });
             void qc.invalidateQueries({ queryKey: ["devices"] });
+            void qc.invalidateQueries({ queryKey: ["diagnostics"] });
 
             for (const ev of freshEvents) {
               seenEventIdsRef.current.add(ev.event_id);

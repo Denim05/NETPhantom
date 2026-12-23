@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select, text
@@ -77,16 +78,23 @@ class AgentService:
         )
         await self._session.commit()
 
+        enroll_payload = {
+            "agent_id": str(reg.id),
+            "device_id": str(device.id),
+            "status": reg.status.value,
+            "agent_name": reg.agent_name,
+        }
+        self._bus.publish(
+            event_type="agent.status",
+            source_type=DataSourceType.REAL_AGENT,
+            channel=f"real:overview:{reg.owner_user_id}",
+            payload=enroll_payload,
+        )
         self._bus.publish(
             event_type="agent.status",
             source_type=DataSourceType.REAL_AGENT,
             channel="real:overview",
-            payload={
-                "agent_id": str(reg.id),
-                "device_id": str(device.id),
-                "status": reg.status.value,
-                "agent_name": reg.agent_name,
-            },
+            payload=enroll_payload,
         )
 
         return AgentEnrollResponse(
@@ -160,6 +168,12 @@ class AgentService:
             "status": AgentStatus.REVOKED.value,
             "reason": "Revoked by operator",
         }
+        self._bus.publish(
+            event_type="agent.status",
+            source_type=DataSourceType.REAL_AGENT,
+            channel=f"real:overview:{reg.owner_user_id}",
+            payload=payload,
+        )
         self._bus.publish(
             event_type="agent.status",
             source_type=DataSourceType.REAL_AGENT,
@@ -275,6 +289,12 @@ class AgentService:
             self._bus.publish(
                 event_type="agent.status",
                 source_type=DataSourceType.REAL_AGENT,
+                channel=f"real:overview:{agent.owner_user_id}",
+                payload=payload,
+            )
+            self._bus.publish(
+                event_type="agent.status",
+                source_type=DataSourceType.REAL_AGENT,
                 channel="real:overview",
                 payload=payload,
             )
@@ -384,7 +404,38 @@ class AgentService:
         device.status = "ONLINE"
         device.last_seen_at = now
 
-        await self._session.commit()
+        anomalies_triggered = 0
+        intel: Any | None = None
+        if inserted_ids:
+            inserted_metrics = list(
+                (
+                    await self._session.execute(
+                        select(NetworkMetric)
+                        .where(NetworkMetric.id.in_(inserted_ids))
+                        .order_by(NetworkMetric.recorded_at.asc(), NetworkMetric.id.asc())
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            from app.services.intelligence_service import IntelligenceService
+
+            intel = IntelligenceService(self._session, self._bus)
+            anomalies_triggered = await intel.process_ingested_metrics(
+                mon_session=monitoring_session,
+                metrics=inserted_metrics,
+                enable_ml=False,
+                auto_correlate=True,
+            )
+
+        try:
+            await self._session.commit()
+        except Exception:
+            if intel is not None:
+                intel.discard_pending_events()
+            raise
+        if intel is not None:
+            intel.flush_pending_events()
 
         if accepted_count > 0:
             latest = request.records[-1]
@@ -412,6 +463,12 @@ class AgentService:
             self._bus.publish(
                 event_type="telemetry.sample",
                 source_type=DataSourceType.REAL_AGENT,
+                channel=f"real:overview:{agent.owner_user_id}",
+                payload=event_payload,
+            )
+            self._bus.publish(
+                event_type="telemetry.sample",
+                source_type=DataSourceType.REAL_AGENT,
                 channel="real:overview",
                 payload=event_payload,
             )
@@ -422,5 +479,5 @@ class AgentService:
             session_id=monitoring_session.id,
             accepted_count=accepted_count,
             deduplicated_count=deduplicated_count,
-            anomalies_triggered=0,
+            anomalies_triggered=anomalies_triggered,
         )

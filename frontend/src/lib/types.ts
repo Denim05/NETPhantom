@@ -573,3 +573,216 @@ export interface ObservableTelemetryListResponse {
   limit: number;
   offset: number;
 }
+
+// ---------------------------------------------------------------------------
+// Phase 6 — PhantomDetect & PhantomAI Diagnostics API (`/api/v1/diagnostics/*`)
+// ---------------------------------------------------------------------------
+
+export type SeverityLevel = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+export type WorkflowStatus = "OPEN" | "INVESTIGATING" | "RESOLVED" | "DISMISSED";
+export type DetectorMethod = "RULE_THRESHOLD" | "ZSCORE_FALLBACK" | "ISOLATION_FOREST";
+export type RootCauseCategory =
+  | "DNS_RESOLUTION_FAILURE"
+  | "LOCAL_GATEWAY_FAILURE"
+  | "UPSTREAM_WAN_OUTAGE"
+  | "LINK_CONGESTION"
+  | "PACKET_LOSS_DEGRADATION"
+  | "TARGET_SERVICE_FAILURE"
+  | "UNDETERMINED_INSUFFICIENT_EVIDENCE";
+export type AIGenerationMode = "GEMINI_GROUNDED" | "DETERMINISTIC_FALLBACK";
+export type AIExplanationType =
+  | "ROOT_CAUSE_SUMMARY"
+  | "TROUBLESHOOTING_GUIDE"
+  | "DIAGNOSTIC_REPORT";
+
+export interface DetectRunRequest {
+  session_id: string;
+  enable_ml?: boolean;
+  lookback_samples?: number;
+}
+
+export interface AnomalySummaryResponse {
+  id: string;
+  source_type: DataSourceType;
+  session_id: string;
+  device_id: string;
+  device_label: string | null;
+  incident_id: string | null;
+  anomaly_type: string;
+  severity: SeverityLevel;
+  status: WorkflowStatus;
+  detector_method: DetectorMethod;
+  anomaly_score: number;
+  detected_at: string;
+}
+
+export interface AnomalyDetailResponse extends AnomalySummaryResponse {
+  baseline_snapshot: Record<string, unknown>;
+  observed_snapshot: Record<string, unknown>;
+  feature_contributions: Record<string, unknown>;
+}
+
+export interface AnomalyListResponse {
+  items: AnomalySummaryResponse[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface DetectRunResponse {
+  session_id: string;
+  source_type: DataSourceType;
+  samples_evaluated: number;
+  anomalies_created: number;
+  anomalies_updated: number;
+  anomalies_resolved: number;
+  detector_methods_used: string[];
+  sklearn_available: boolean;
+  elapsed_ms: number;
+  anomalies: AnomalySummaryResponse[];
+}
+
+export interface AnalyzeRunRequest {
+  session_id: string;
+  run_detection_first?: boolean;
+  enable_ml?: boolean;
+  lookback_samples?: number;
+}
+
+export interface EvidenceItemResponse {
+  id: string;
+  incident_id: string;
+  source_type: DataSourceType;
+  metric_id: number | null;
+  evidence_type: string;
+  metric_name: string;
+  observed_value: string;
+  baseline_value: string | null;
+  deviation_sigma: number | null;
+  weight: number;
+  summary_text: string;
+  recorded_at: string;
+}
+
+export interface EvidenceListResponse {
+  incident_id: string;
+  source_type: DataSourceType;
+  items: EvidenceItemResponse[];
+  total: number;
+}
+
+export interface ExplanationResponse {
+  id: string;
+  incident_id: string;
+  source_type: DataSourceType;
+  generation_mode: AIGenerationMode;
+  model_name: string | null;
+  explanation_type: AIExplanationType;
+  evidence_bundle_hash: string;
+  structured_output: {
+    executive_summary?: string;
+    technical_explanation?: string;
+    cited_evidence_ids?: string[];
+    troubleshooting_steps?: string[];
+    limitations_and_caveats?: string[];
+    [key: string]: unknown;
+  };
+  markdown_body: string;
+  troubleshooting_steps: string[];
+  latency_ms: number;
+  cached: boolean;
+  fallback_reason: string | null;
+  created_at: string;
+}
+
+export interface ExplanationListResponse {
+  incident_id: string;
+  source_type: DataSourceType;
+  items: ExplanationResponse[];
+  total: number;
+}
+
+export interface IncidentSummaryResponse {
+  id: string;
+  source_type: DataSourceType;
+  session_id: string;
+  primary_device_id: string | null;
+  title: string;
+  severity: SeverityLevel;
+  status: WorkflowStatus;
+  root_cause_category: RootCauseCategory;
+  confidence_score: number;
+  is_calibrated_probability: false;
+  confidence_breakdown: {
+    signal_strength?: number;
+    corroborating_checks?: number;
+    topology_consistency?: number;
+    sample_sufficiency?: number;
+    evidence_bundle_hash?: string;
+    [key: string]: unknown;
+  };
+  evidence_count: number;
+  opened_at: string;
+  resolved_at: string | null;
+  updated_at: string;
+}
+
+export interface IncidentDetailResponse extends IncidentSummaryResponse {
+  hypotheses: Array<{
+    category: RootCauseCategory;
+    score: number;
+    supporting_evidence_ids: string[];
+    counter_evidence_notes: string[];
+  }>;
+  blast_radius: {
+    suspected_root_entity?: string;
+    suspected_root_type?: string;
+    affected_node_keys?: string[];
+    affected_link_ids?: string[];
+    path_summary?: string[];
+    topology_consistency?: number;
+    [key: string]: unknown;
+  };
+  evidence: EvidenceItemResponse[];
+  anomalies: AnomalySummaryResponse[];
+  latest_explanation: ExplanationResponse | null;
+}
+
+export interface IncidentListResponse {
+  items: IncidentSummaryResponse[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface AnalyzeRunResponse {
+  session_id: string;
+  source_type: DataSourceType;
+  anomalies_evaluated: number;
+  incident: IncidentDetailResponse | null;
+}
+
+export interface ChatMessageResponse {
+  id: string;
+  session_id: string;
+  incident_id: string;
+  source_type: DataSourceType;
+  role: "user" | "assistant" | string;
+  content: string;
+  cited_evidence_ids: string[];
+  generation_mode: AIGenerationMode | null;
+  created_at: string;
+}
+
+export interface ChatHistoryResponse {
+  incident_id: string;
+  source_type: DataSourceType;
+  items: ChatMessageResponse[];
+  total: number;
+}
+
+export interface ChatAskResponse {
+  user_message: ChatMessageResponse;
+  assistant_message: ChatMessageResponse;
+  fallback_reason: string | null;
+}

@@ -41,8 +41,8 @@ MIN_RUNNER_UP_MARGIN = 0.08
 MIN_SAMPLES_FOR_VERDICT = 5
 
 
-def _deterministic_evidence_id(session_id: str, key: str) -> UUID:
-    return uuid5(NAMESPACE_URL, f"netphantom:evidence:{session_id}:{key}")
+def _deterministic_evidence_id(scope_id: str, key: str) -> UUID:
+    return uuid5(NAMESPACE_URL, f"netphantom:evidence:{scope_id}:{key}")
 
 
 def _deterministic_incident_id(source_type: SourceType, session_id: str, anchor: str) -> UUID:
@@ -184,12 +184,24 @@ class DeterministicRCAEngine:
             any(s.gateway_rtt_ms is not None or s.gateway_loss_pct is not None for s in samples)
             and len(gw_bad_samples) == 0
         )
+        def _is_dns_only_reachability_loss(s: TelemetrySample) -> bool:
+            return (
+                s.dns_rcode is not None
+                and s.dns_rcode.upper() in DNS_ERROR_RCODES
+                and s.packet_loss_pct is not None
+                and s.packet_loss_pct < 20.0
+                and s.latency_avg_ms is not None
+                and s.operational_state != "DOWN"
+            )
+
         down_samples = [
             s
             for s in samples
-            if s.internet_reachable is False
-            or s.operational_state == "DOWN"
-            or (s.packet_loss_pct is not None and s.packet_loss_pct >= 95.0)
+            if (
+                s.operational_state == "DOWN"
+                or (s.packet_loss_pct is not None and s.packet_loss_pct >= 95.0)
+                or (s.internet_reachable is False and not _is_dns_only_reachability_loss(s))
+            )
         ]
         util_vals = [s.link_utilization_pct for s in samples if s.link_utilization_pct is not None]
         max_util = max(util_vals, default=0.0)
@@ -200,6 +212,8 @@ class DeterministicRCAEngine:
         med_lat = statistics.median(lat_vals) if lat_vals else 0.0
         jitter_vals = [s.jitter_ms for s in samples if s.jitter_ms is not None]
         max_jitter = max(jitter_vals, default=0.0)
+
+        evidence_scope = str(incident_id) if incident_id is not None else session_id
 
         def add_ev(
             *,
@@ -215,7 +229,7 @@ class DeterministicRCAEngine:
             recorded_at: datetime,
             metric_id: int | None = None,
         ) -> None:
-            eid = _deterministic_evidence_id(session_id, key)
+            eid = _deterministic_evidence_id(evidence_scope, key)
             evidence_items.append(
                 EvidenceItem(
                     evidence_id=eid,
@@ -337,7 +351,10 @@ class DeterministicRCAEngine:
             corrob_ratios["LOCAL_GATEWAY_FAILURE"] = round(corrob_hits / 3.0, 3)
 
         # 3. UPSTREAM_WAN_OUTAGE
-        if down_samples or any(f.anomaly_type == "TOTAL_CONNECTIVITY_LOSS" for f in findings):
+        has_ip_outage_finding = any(
+            f.anomaly_type == "TOTAL_CONNECTIVITY_LOSS" for f in findings
+        ) and (bool(down_samples) or not dns_fail_samples)
+        if down_samples or has_ip_outage_finding:
             s_wan = 0.70 if not gw_bad_samples else 0.42
             corrob_hits = 1
             if gw_healthy:

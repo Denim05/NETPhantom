@@ -112,6 +112,19 @@ class SimulationService:
         self._fault_truth = FaultTruthRepository(session)
         self._audit = AuditRepository(session)
         self._bus = event_bus
+        self._pending_intel_services: list[Any] = []
+
+    def _discard_pending_intel_events(self) -> None:
+        pending = list(self._pending_intel_services)
+        self._pending_intel_services.clear()
+        for intel in pending:
+            intel.discard_pending_events()
+
+    def _flush_pending_intel_events(self) -> None:
+        pending = list(self._pending_intel_services)
+        self._pending_intel_services.clear()
+        for intel in pending:
+            intel.flush_pending_events()
 
     # ------------------------------------------------------------------
     # Authorization & Ownership Helpers
@@ -613,6 +626,29 @@ class SimulationService:
             if net is not None:
                 self._save_session_checkpoint(net, sim_session.id, checkpoint_to_persist)
 
+        # Blind observable intelligence hook (zero FaultSpec / FaultTruthRepository passed)
+        if last_frame is not None and dev_by_key:
+            has_degradation = any(
+                n.operational_state != "UP" for n in last_frame.node_metrics
+            ) or any(lk.effective_state != "UP" for lk in last_frame.link_statuses)
+            if has_degradation or last_frame.tick % 5 == 0:
+                from app.repositories.diagnostic_repo import DiagnosticRepository
+                from app.services.intelligence_service import IntelligenceService
+
+                diag_repo = DiagnosticRepository(self._session)
+                recent_rows = await diag_repo.fetch_recent_metrics(
+                    sim_session.id, limit=max(len(dev_by_key), 1)
+                )
+                if recent_rows:
+                    intel = IntelligenceService(self._session, self._bus)
+                    await intel.process_ingested_metrics(
+                        mon_session=sim_session,
+                        metrics=recent_rows,
+                        enable_ml=False,
+                        auto_correlate=True,
+                    )
+                    self._pending_intel_services.append(intel)
+
         entry.last_tick_monotonic = time.monotonic()
         return bounded, last_frame
 
@@ -790,7 +826,12 @@ class SimulationService:
             sim_session=sim_session, entry=entry
         )
         if ticks_advanced > 0 or auto_paused:
-            await self._session.commit()
+            try:
+                await self._session.commit()
+            except Exception:
+                self._discard_pending_intel_events()
+                raise
+            self._flush_pending_intel_events()
         return await self._build_session_state(
             sim_session,
             frame=frame,
@@ -878,7 +919,13 @@ class SimulationService:
                             net, sim_session.id, entry.last_pre_step_checkpoint
                         )
                 _cache_evict(sim_session.id)
+                from app.services.intelligence_service import evict_session_detector
+
+                evict_session_detector(sim_session.id)
         elif action == "RESET":
+            from app.services.intelligence_service import evict_session_detector
+
+            evict_session_detector(sim_session.id)
             await self._fault_truth.deactivate_all_for_session(
                 sim_session.id, cleared_at_tick=sim_session.current_tick
             )
@@ -898,7 +945,12 @@ class SimulationService:
             entry.last_pre_step_checkpoint = None
             frame = None
 
-        await self._session.commit()
+        try:
+            await self._session.commit()
+        except Exception:
+            self._discard_pending_intel_events()
+            raise
+        self._flush_pending_intel_events()
         return await self._build_session_state(
             sim_session, frame=frame, ticks_advanced=ticks_advanced
         )

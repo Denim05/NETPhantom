@@ -18,7 +18,9 @@ from app.schemas.realtime import RealtimeEventEnvelope
 
 ALLOWED_CHANNEL_PREFIXES = (
     "real:overview",
+    "real:overview:",
     "real:agent:",
+    "real:session:",
     "sim:session:",
     "anomalies:REAL_AGENT",
     "anomalies:SIMULATED_ENGINE",
@@ -46,6 +48,7 @@ def authorize_channels(
     channels: list[str],
     *,
     owned_agent_ids: set[UUID] | None = None,
+    accessible_session_ids: set[UUID] | None = None,
 ) -> list[str]:
     """Validate channel syntax and enforce Demo Sandbox & operator ownership isolation."""
     validated = [validate_channel_syntax(ch) for ch in channels]
@@ -55,14 +58,60 @@ def authorize_channels(
                 raise AuthorizationError(
                     "Demo Sandbox cannot subscribe to or poll REAL_AGENT realtime channels."
                 )
-            if ch.startswith("real:agent:") and not principal.is_admin:
+            if ch == "real:overview":
+                if not principal.is_admin:
+                    raise AuthorizationError(
+                        "Global real:overview channel requires administrator privileges; "
+                        "use real:overview:<user_id>."
+                    )
+            elif ch.startswith("real:overview:"):
+                raw_uid = ch.removeprefix("real:overview:")
+                try:
+                    target_uid = UUID(raw_uid)
+                except ValueError as exc:
+                    raise AuthorizationError(
+                        "Malformed real overview channel identifier."
+                    ) from exc
+                if not principal.is_admin and principal.user_id != target_uid:
+                    raise AuthorizationError(
+                        "Not authorized to subscribe to another operator's overview channel."
+                    )
+            elif ch.startswith("real:agent:"):
                 raw_id = ch.removeprefix("real:agent:")
                 try:
                     target_id = UUID(raw_id)
                 except ValueError as exc:
                     raise AuthorizationError("Malformed agent channel identifier.") from exc
-                if owned_agent_ids is None or target_id not in owned_agent_ids:
+                if not principal.is_admin and (
+                    owned_agent_ids is None or target_id not in owned_agent_ids
+                ):
                     raise AuthorizationError("Not authorized to subscribe to this agent channel.")
+            elif ch.startswith("real:session:"):
+                raw_id = ch.removeprefix("real:session:")
+                try:
+                    target_sid = UUID(raw_id)
+                except ValueError as exc:
+                    raise AuthorizationError("Malformed real session channel identifier.") from exc
+                if not principal.is_admin and (
+                    accessible_session_ids is None or target_sid not in accessible_session_ids
+                ):
+                    raise AuthorizationError(
+                        "Not authorized to subscribe to this real session channel."
+                    )
+        elif ch.startswith("sim:session:"):
+            raw_id = ch.removeprefix("sim:session:")
+            try:
+                target_sid = UUID(raw_id)
+            except ValueError as exc:
+                raise AuthorizationError(
+                    "Malformed simulation session channel identifier."
+                ) from exc
+            if not principal.is_admin and (
+                accessible_session_ids is None or target_sid not in accessible_session_ids
+            ):
+                raise AuthorizationError(
+                    "Not authorized to subscribe to this simulation session channel."
+                )
     return validated
 
 

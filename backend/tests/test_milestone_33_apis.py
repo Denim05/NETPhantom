@@ -461,17 +461,17 @@ async def test_http_polling_cursor_and_optional_local_websocket_policy(
     ev1 = bus.publish(
         event_type="sim.tick",
         source_type=DataSourceType.SIMULATED_ENGINE,
-        channel="sim:session:demo-1",
+        channel="anomalies:SIMULATED_ENGINE",
         payload={"tick": 1},
     )
     ev2 = bus.publish(
         event_type="sim.tick",
         source_type=DataSourceType.SIMULATED_ENGINE,
-        channel="sim:session:demo-1",
+        channel="anomalies:SIMULATED_ENGINE",
         payload={"tick": 2},
     )
 
-    poll1 = op.get("/api/v1/realtime/poll?channels=sim:session:demo-1&after_cursor=0")
+    poll1 = op.get("/api/v1/realtime/poll?channels=anomalies:SIMULATED_ENGINE&after_cursor=0")
     assert poll1.status_code == 200
     p1_data = poll1.json()
     assert p1_data["transport"] == "HTTP_POLLING"
@@ -480,7 +480,7 @@ async def test_http_polling_cursor_and_optional_local_websocket_policy(
 
     # Polling with after_cursor == next_cursor returns empty incremental list
     poll2 = op.get(
-        f"/api/v1/realtime/poll?channels=sim:session:demo-1&after_cursor={p1_data['next_cursor']}"
+        f"/api/v1/realtime/poll?channels=anomalies:SIMULATED_ENGINE&after_cursor={p1_data['next_cursor']}"
     )
     assert poll2.status_code == 200
     assert poll2.json()["events"] == []
@@ -489,11 +489,11 @@ async def test_http_polling_cursor_and_optional_local_websocket_policy(
     ev3 = bus.publish(
         event_type="sim.tick",
         source_type=DataSourceType.SIMULATED_ENGINE,
-        channel="sim:session:demo-1",
+        channel="anomalies:SIMULATED_ENGINE",
         payload={"tick": 3},
     )
     poll3 = op.get(
-        f"/api/v1/realtime/poll?channels=sim:session:demo-1&after_cursor={p1_data['next_cursor']}"
+        f"/api/v1/realtime/poll?channels=anomalies:SIMULATED_ENGINE&after_cursor={p1_data['next_cursor']}"
     )
     assert poll3.status_code == 200
     assert [e["cursor"] for e in poll3.json()["events"]] == [ev3.cursor]
@@ -518,7 +518,11 @@ async def test_http_polling_cursor_and_optional_local_websocket_policy(
         denied = ws.receive_json()
         assert denied["type"] == "subscription_denied"
 
-        # Demo viewer allowed on sim:session:* channel
-        ws.send_json({"type": "subscribe", "channels": ["sim:session:demo-1"]})
+        # Demo viewer allowed on anomalies:SIMULATED_ENGINE channel; malformed session rejected
+        ws.send_json({"type": "subscribe", "channels": ["anomalies:SIMULATED_ENGINE"]})
         sub_ok = ws.receive_json()
-        assert sub_ok == {"type": "subscribed", "channels": ["sim:session:demo-1"]}
+        assert sub_ok == {"type": "subscribed", "channels": ["anomalies:SIMULATED_ENGINE"]}
+
+        ws.send_json({"type": "subscribe", "channels": ["sim:session:demo-1"]})
+        malformed = ws.receive_json()
+        assert malformed["type"] == "subscription_denied"

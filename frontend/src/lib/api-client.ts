@@ -5,16 +5,31 @@ import type {
   AgentListResponse,
   AgentRevokeResponse,
   AgentSummaryResponse,
+  AIExplanationType,
+  AnalyzeRunRequest,
+  AnalyzeRunResponse,
+  AnomalyDetailResponse,
+  AnomalyListResponse,
   ApiErrorPayload,
   AuditLogListResponse,
   AuthSessionResponse,
+  ChatAskResponse,
+  ChatHistoryResponse,
   DataSourceType,
+  DetectRunRequest,
+  DetectRunResponse,
+  DetectorMethod,
   DeviceListResponse,
   DeviceResponse,
+  EvidenceListResponse,
+  ExplanationListResponse,
+  ExplanationResponse,
   FaultClearReceiptResponse,
   FaultInjectRequest,
   FaultInjectionReceiptResponse,
   HealthLiveResponse,
+  IncidentDetailResponse,
+  IncidentListResponse,
   LoginRequest,
   NetworkCloneRequest,
   NetworkCreateRequest,
@@ -25,15 +40,18 @@ import type {
   OverviewTelemetryResponse,
   ProbeConfig,
   RealtimePollResponse,
+  RootCauseCategory,
   SessionControlRequest,
   SessionCreateRequest,
   SessionListResponse,
   SessionStateResponse,
+  SeverityLevel,
   SystemSettingsResponse,
   TelemetrySeriesResponse,
   TimeWindow,
   UserPreferencesResponse,
   UserPreferencesUpdate,
+  WorkflowStatus,
 } from "./types";
 
 export class ApiError extends Error {
@@ -334,6 +352,127 @@ export const api = {
       `/api/v1/simulations/sessions/${encodeURIComponent(sessionId)}/faults/${encodeURIComponent(faultHandleId)}`,
       {
         method: "DELETE",
+      },
+    ),
+
+  // -------------------------------------------------------------------------
+  // Phase 6 — PhantomDetect & PhantomAI Diagnostics API (`/api/v1/diagnostics/*`)
+  // -------------------------------------------------------------------------
+
+  runDetection: (payload: DetectRunRequest) =>
+    apiRequest<DetectRunResponse>("/api/v1/diagnostics/detect", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  listAnomalies: (
+    params: {
+      source_type?: DataSourceType;
+      session_id?: string;
+      device_id?: string;
+      severity?: SeverityLevel;
+      status?: WorkflowStatus;
+      detector_method?: DetectorMethod;
+      limit?: number;
+      offset?: number;
+    } = {},
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.source_type) qs.set("source_type", params.source_type);
+    if (params.session_id) qs.set("session_id", params.session_id);
+    if (params.device_id) qs.set("device_id", params.device_id);
+    if (params.severity) qs.set("severity", params.severity);
+    if (params.status) qs.set("status", params.status);
+    if (params.detector_method) qs.set("detector_method", params.detector_method);
+    if (params.limit !== undefined) qs.set("limit", String(params.limit));
+    if (params.offset !== undefined) qs.set("offset", String(params.offset));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiRequest<AnomalyListResponse>(`/api/v1/diagnostics/anomalies${suffix}`);
+  },
+
+  getAnomalyDetail: (anomalyId: string) =>
+    apiRequest<AnomalyDetailResponse>(
+      `/api/v1/diagnostics/anomalies/${encodeURIComponent(anomalyId)}`,
+    ),
+
+  runAnalysis: (payload: AnalyzeRunRequest) =>
+    apiRequest<AnalyzeRunResponse>("/api/v1/diagnostics/analyze", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  listIncidents: (
+    params: {
+      source_type?: DataSourceType;
+      session_id?: string;
+      severity?: SeverityLevel;
+      status?: WorkflowStatus;
+      root_cause_category?: RootCauseCategory;
+      search?: string;
+      limit?: number;
+      offset?: number;
+    } = {},
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.source_type) qs.set("source_type", params.source_type);
+    if (params.session_id) qs.set("session_id", params.session_id);
+    if (params.severity) qs.set("severity", params.severity);
+    if (params.status) qs.set("status", params.status);
+    if (params.root_cause_category) qs.set("root_cause_category", params.root_cause_category);
+    if (params.search?.trim()) qs.set("search", params.search.trim());
+    if (params.limit !== undefined) qs.set("limit", String(params.limit));
+    if (params.offset !== undefined) qs.set("offset", String(params.offset));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiRequest<IncidentListResponse>(`/api/v1/diagnostics/incidents${suffix}`);
+  },
+
+  getIncidentDetail: (incidentId: string) =>
+    apiRequest<IncidentDetailResponse>(
+      `/api/v1/diagnostics/incidents/${encodeURIComponent(incidentId)}`,
+    ),
+
+  listIncidentEvidence: (incidentId: string) =>
+    apiRequest<EvidenceListResponse>(
+      `/api/v1/diagnostics/incidents/${encodeURIComponent(incidentId)}/evidence`,
+    ),
+
+  updateIncidentStatus: (incidentId: string, status: WorkflowStatus) =>
+    apiRequest<IncidentDetailResponse>(
+      `/api/v1/diagnostics/incidents/${encodeURIComponent(incidentId)}/status`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      },
+    ),
+
+  explainIncident: (
+    incidentId: string,
+    payload: { explanation_type?: AIExplanationType; force_refresh?: boolean } = {},
+  ) =>
+    apiRequest<ExplanationResponse>(
+      `/api/v1/diagnostics/incidents/${encodeURIComponent(incidentId)}/explain`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  listIncidentExplanations: (incidentId: string) =>
+    apiRequest<ExplanationListResponse>(
+      `/api/v1/diagnostics/incidents/${encodeURIComponent(incidentId)}/explanations`,
+    ),
+
+  getIncidentChat: (incidentId: string) =>
+    apiRequest<ChatHistoryResponse>(
+      `/api/v1/diagnostics/incidents/${encodeURIComponent(incidentId)}/chat`,
+    ),
+
+  askIncidentChat: (incidentId: string, question: string) =>
+    apiRequest<ChatAskResponse>(
+      `/api/v1/diagnostics/incidents/${encodeURIComponent(incidentId)}/chat`,
+      {
+        method: "POST",
+        body: JSON.stringify({ question }),
       },
     ),
 };

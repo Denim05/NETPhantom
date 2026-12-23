@@ -28,6 +28,7 @@ from app.realtime.event_bus import (
     get_event_bus,
 )
 from app.repositories.audit_repo import AuditRepository
+from app.repositories.diagnostic_repo import DiagnosticRepository
 from app.schemas.realtime import RealtimePollResponse
 
 router = APIRouter(tags=["realtime"])
@@ -41,6 +42,13 @@ async def _owned_agent_ids(session: AsyncSession, principal: ActorPrincipal) -> 
         select(AgentRegistration.id).where(AgentRegistration.owner_user_id == principal.user_id)
     )
     return set(res.scalars().all())
+
+
+async def _accessible_session_ids(session: AsyncSession, principal: ActorPrincipal) -> set[UUID]:
+    if principal.is_admin:
+        return set()
+    repo = DiagnosticRepository(session)
+    return set(await repo.list_actor_session_ids(principal))
 
 
 @router.get("/realtime/poll", response_model=RealtimePollResponse)
@@ -59,8 +67,14 @@ async def poll_realtime_events(
         raise AuthorizationError("At least one realtime channel must be specified.")
 
     owned = await _owned_agent_ids(session, principal)
+    accessible_sessions = await _accessible_session_ids(session, principal)
     try:
-        authorized = authorize_channels(principal, requested, owned_agent_ids=owned)
+        authorized = authorize_channels(
+            principal,
+            requested,
+            owned_agent_ids=owned,
+            accessible_session_ids=accessible_sessions,
+        )
     except AuthorizationError:
         audit = AuditRepository(session)
         await audit.record(
@@ -123,6 +137,7 @@ async def websocket_stream(
         async with factory() as db_session:
             principal = await resolve_principal_from_token(token, db_session, settings)
             owned = await _owned_agent_ids(db_session, principal)
+            accessible_sessions = await _accessible_session_ids(db_session, principal)
     except (AuthenticationError, AuthorizationError):
         await websocket.close(code=4401, reason="Invalid or expired session")
         return
@@ -147,7 +162,12 @@ async def websocket_stream(
             if ftype == "subscribe" and isinstance(frame.get("channels"), list):
                 raw_channels = [str(c) for c in frame["channels"]]
                 try:
-                    allowed = authorize_channels(principal, raw_channels, owned_agent_ids=owned)
+                    allowed = authorize_channels(
+                        principal,
+                        raw_channels,
+                        owned_agent_ids=owned,
+                        accessible_session_ids=accessible_sessions,
+                    )
                     subscribed.update(allowed)
                     await websocket.send_json(
                         {"type": "subscribed", "channels": sorted(subscribed)}
