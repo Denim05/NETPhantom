@@ -1,5 +1,9 @@
 """Decoupled PhantomDetect & PhantomAI pure-Python intelligence package."""
 
+from app.ai_engine.correlator import (
+    correlate_real_host_chain,
+    correlate_simulated_topology,
+)
 from app.ai_engine.detector import (
     COLD_START_MIN_SAMPLES,
     MAX_CACHED_MODELS,
@@ -8,19 +12,44 @@ from app.ai_engine.detector import (
     PhantomDetectEngine,
     extract_feature_dict,
 )
+from app.ai_engine.fallback import (
+    answer_chat_deterministic,
+    build_deterministic_explanation,
+    render_explanation_markdown,
+)
+from app.ai_engine.gemini_adapter import (
+    GroundedGeminiAdapter,
+    validate_gemini_explanation,
+)
+from app.ai_engine.rca_engine import DeterministicRCAEngine
 from app.ai_engine.runtime import (
     LazyGeminiClientProvider,
     get_ml_training_semaphore,
     run_serialized_ml_training,
 )
 from app.ai_engine.schemas import (
+    AIExplanationTypeName,
+    AIGenerationModeName,
+    BlastRadiusGraph,
+    ChatTurn,
+    ConfidenceBreakdown,
     DetectionBatchResult,
     DetectionFinding,
     DetectorMethodName,
+    DiagnosticEvidenceBundle,
     EntityBaselineSummary,
+    EvidenceItem,
+    GeminiExplanationOutput,
+    PhantomAIExplanationResult,
+    RootCauseCategoryName,
+    RootCauseHypothesis,
+    ScopedChatAnswer,
     SensitivityProfile,
     SeverityLevel,
     SourceType,
+    StaticTopologyLink,
+    StaticTopologyNode,
+    StaticTopologySnapshot,
     TelemetrySample,
 )
 
@@ -29,17 +58,40 @@ __all__ = [
     "MAX_CACHED_MODELS",
     "ROLLING_WINDOW_SIZE",
     "ZSCORE_MIN_SAMPLES",
+    "AIExplanationTypeName",
+    "AIGenerationModeName",
+    "BlastRadiusGraph",
+    "ChatTurn",
+    "ConfidenceBreakdown",
     "DetectionBatchResult",
     "DetectionFinding",
     "DetectorMethodName",
+    "DeterministicRCAEngine",
+    "DiagnosticEvidenceBundle",
     "EntityBaselineSummary",
+    "EvidenceItem",
+    "GeminiExplanationOutput",
+    "GroundedGeminiAdapter",
     "LazyGeminiClientProvider",
+    "PhantomAIExplanationResult",
     "PhantomDetectEngine",
+    "RootCauseCategoryName",
+    "RootCauseHypothesis",
+    "ScopedChatAnswer",
     "SensitivityProfile",
     "SeverityLevel",
     "SourceType",
+    "StaticTopologyLink",
+    "StaticTopologyNode",
+    "StaticTopologySnapshot",
     "TelemetrySample",
+    "answer_chat_deterministic",
+    "build_deterministic_explanation",
+    "correlate_real_host_chain",
+    "correlate_simulated_topology",
     "extract_feature_dict",
     "get_ml_training_semaphore",
+    "render_explanation_markdown",
     "run_serialized_ml_training",
+    "validate_gemini_explanation",
 ]
