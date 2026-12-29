@@ -10,7 +10,7 @@ import {
   Save,
   X,
 } from "lucide-react";
-import { HARDWARE_ASSET_LIST, type HardwareAssetId } from "@/components/spatial/hardware-registry";
+import { HARDWARE_ASSET_LIST } from "@/components/spatial/hardware-registry";
 import { validateDraftTopology } from "@/components/spatial/phantomsim/layout";
 import { SpatialPanel } from "@/components/spatial/primitives";
 import { Badge } from "@/components/ui/badge";
@@ -82,7 +82,7 @@ export function TopologyEditControls({
   // Add Device form state
   const [nodeLabel, setNodeLabel] = React.useState("");
   const [nodeType, setNodeType] = React.useState<SimNodeType>("endpoint");
-  const [hwProfile, setHwProfile] = React.useState<HardwareAssetId>("NP-3D-WS-01");
+  const [hwProfile, setHwProfile] = React.useState<SimHardwareProfileId>("NP-3D-WS-01");
   const [nodeIp, setNodeIp] = React.useState("10.60.1.25");
   const [nodeLat, setNodeLat] = React.useState("2.0");
   const [nodeGateway, setNodeGateway] = React.useState(false);
@@ -326,10 +326,10 @@ export function TopologyEditControls({
                 <select
                   id="add-node-hw"
                   value={hwProfile}
-                  onChange={(e) => setHwProfile(e.target.value as HardwareAssetId)}
+                  onChange={(e) => setHwProfile(e.target.value as SimHardwareProfileId)}
                   className="h-9 w-full rounded-lg border border-white/[0.14] bg-[#080d18] px-2 text-[12px] text-white"
                 >
-                  {HARDWARE_ASSET_LIST.map((asset) => (
+                  {HARDWARE_ASSET_LIST.filter((a) => !a.simulatedOrVirtualOnly).map((asset) => (
                     <option key={asset.id} value={asset.id}>
                       {asset.modelCode} — {asset.name}
                     </option>

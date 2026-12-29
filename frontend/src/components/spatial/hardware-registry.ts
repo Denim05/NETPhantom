@@ -8,6 +8,7 @@ export type HardwareAssetId =
   | "NP-3D-FW-01"
   | "NP-3D-RACK-01"
   | "NP-3D-SRV-01"
+  | "NP-3D-CGW-01"
   | "NP-3D-AP-01"
   | "NP-3D-WS-01"
   | "NP-3D-LAP-01"
@@ -28,12 +29,20 @@ export interface HardwareAssetMetadata {
   license: string;
   format: string;
   fallbackLabel: string;
+  /** True when asset represents virtual/simulated upstream edge only (never fabricated for REAL_AGENT) */
+  simulatedOrVirtualOnly?: boolean;
+  /** Documented triangle budget ceilings per NP-P64-05 & ADR-034 */
+  triangleBudget: {
+    high: number;
+    mobileLod: number;
+  };
 }
 
 /**
- * Cohesive 10-asset NetPhantom 3D hardware catalog.
+ * Cohesive 11-asset NetPhantom 3D hardware catalog (ADR-034 / NP-P64-05).
  * Every asset shares the NetPhantom PBR industrial material & lighting system
- * (obsidian metal, brushed titanium, smoked glass, restrained state-bound LEDs).
+ * (obsidian metal, brushed titanium, smoked glass, restrained state-bound LEDs)
+ * and supports both "high" and "mobile-lod" procedural geometry tiers.
  */
 export const HARDWARE_ASSET_REGISTRY: Record<HardwareAssetId, HardwareAssetMetadata> = {
   "NP-3D-GW-01": {
@@ -49,6 +58,7 @@ export const HARDWARE_ASSET_REGISTRY: Record<HardwareAssetId, HardwareAssetMetad
     license: "Project Original (MIT / Full Commercial Rights)",
     format: "Three.js Procedural PBR (Lazy Chunk)",
     fallbackLabel: "1U Gateway Faceplate Schematic",
+    triangleBudget: { high: 2200, mobileLod: 520 },
   },
   "NP-3D-RTR-01": {
     id: "NP-3D-RTR-01",
@@ -63,6 +73,7 @@ export const HARDWARE_ASSET_REGISTRY: Record<HardwareAssetId, HardwareAssetMetad
     license: "Project Original (MIT / Full Commercial Rights)",
     format: "Three.js Procedural PBR (Lazy Chunk)",
     fallbackLabel: "1U Edge Router Schematic",
+    triangleBudget: { high: 1900, mobileLod: 480 },
   },
   "NP-3D-SW-01": {
     id: "NP-3D-SW-01",
@@ -77,6 +88,7 @@ export const HARDWARE_ASSET_REGISTRY: Record<HardwareAssetId, HardwareAssetMetad
     license: "Project Original (MIT / Full Commercial Rights)",
     format: "Three.js Procedural PBR (Lazy Chunk)",
     fallbackLabel: "24-Port Switch Schematic",
+    triangleBudget: { high: 2600, mobileLod: 540 },
   },
   "NP-3D-FW-01": {
     id: "NP-3D-FW-01",
@@ -91,6 +103,7 @@ export const HARDWARE_ASSET_REGISTRY: Record<HardwareAssetId, HardwareAssetMetad
     license: "Project Original (MIT / Full Commercial Rights)",
     format: "Three.js Procedural PBR (Lazy Chunk)",
     fallbackLabel: "Firewall Appliance Schematic",
+    triangleBudget: { high: 1800, mobileLod: 480 },
   },
   "NP-3D-RACK-01": {
     id: "NP-3D-RACK-01",
@@ -105,6 +118,7 @@ export const HARDWARE_ASSET_REGISTRY: Record<HardwareAssetId, HardwareAssetMetad
     license: "Project Original (MIT / Full Commercial Rights)",
     format: "Three.js Procedural PBR (Lazy Chunk)",
     fallbackLabel: "42U Server Rack Schematic",
+    triangleBudget: { high: 3200, mobileLod: 620 },
   },
   "NP-3D-SRV-01": {
     id: "NP-3D-SRV-01",
@@ -119,6 +133,24 @@ export const HARDWARE_ASSET_REGISTRY: Record<HardwareAssetId, HardwareAssetMetad
     license: "Project Original (MIT / Full Commercial Rights)",
     format: "Three.js Procedural PBR (Lazy Chunk)",
     fallbackLabel: "1U Compute Server Schematic",
+    triangleBudget: { high: 2100, mobileLod: 520 },
+  },
+  "NP-3D-CGW-01": {
+    id: "NP-3D-CGW-01",
+    modelCode: "NP-2U-CGW",
+    name: "Cloud Gateway / Upstream Edge",
+    category: "infrastructure",
+    formFactor: "2U Dual-Blade Edge Transit",
+    summary:
+      "Stacked dual-blade edge transit chassis, smoked-glass optical bridge, 4x QSFP28 fiber cages, electric-blue fiber micro-diodes. Simulated/virtual edge topologies only.",
+    defaultLighting: "technical_rim",
+    assignedScreen: "PhantomSim / PhantomAI (Simulated Edge)",
+    source: "Original NetPhantom Procedural PBR (hardware-library.tsx)",
+    license: "Project Original (MIT / Full Commercial Rights)",
+    format: "Three.js Procedural PBR (Lazy Chunk)",
+    fallbackLabel: "2U Cloud Gateway Optical Edge Schematic",
+    simulatedOrVirtualOnly: true,
+    triangleBudget: { high: 2000, mobileLod: 560 },
   },
   "NP-3D-AP-01": {
     id: "NP-3D-AP-01",
@@ -133,6 +165,7 @@ export const HARDWARE_ASSET_REGISTRY: Record<HardwareAssetId, HardwareAssetMetad
     license: "Project Original (MIT / Full Commercial Rights)",
     format: "Three.js Procedural PBR (Lazy Chunk)",
     fallbackLabel: "Wireless AP Ceiling Schematic",
+    triangleBudget: { high: 1200, mobileLod: 420 },
   },
   "NP-3D-WS-01": {
     id: "NP-3D-WS-01",
@@ -147,6 +180,7 @@ export const HARDWARE_ASSET_REGISTRY: Record<HardwareAssetId, HardwareAssetMetad
     license: "Project Original (MIT / Full Commercial Rights)",
     format: "Three.js Procedural PBR (Lazy Chunk)",
     fallbackLabel: "Workstation Tower Schematic",
+    triangleBudget: { high: 1500, mobileLod: 460 },
   },
   "NP-3D-LAP-01": {
     id: "NP-3D-LAP-01",
@@ -161,6 +195,7 @@ export const HARDWARE_ASSET_REGISTRY: Record<HardwareAssetId, HardwareAssetMetad
     license: "Project Original (MIT / Full Commercial Rights)",
     format: "Three.js Procedural PBR (Lazy Chunk)",
     fallbackLabel: "Operator Laptop Schematic",
+    triangleBudget: { high: 1400, mobileLod: 440 },
   },
   "NP-3D-IOT-01": {
     id: "NP-3D-IOT-01",
@@ -175,6 +210,7 @@ export const HARDWARE_ASSET_REGISTRY: Record<HardwareAssetId, HardwareAssetMetad
     license: "Project Original (MIT / Full Commercial Rights)",
     format: "Three.js Procedural PBR (Lazy Chunk)",
     fallbackLabel: "IoT Edge Node Schematic",
+    triangleBudget: { high: 1400, mobileLod: 460 },
   },
 };
 

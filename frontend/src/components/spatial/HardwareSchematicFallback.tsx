@@ -12,8 +12,8 @@ interface HardwareSchematicFallbackProps {
 }
 
 /**
- * Tailored static hardware schematics for every asset in the 10-model NetPhantom catalog.
- * Designed intentionally for mobile (<768px) and non-WebGL / context-loss fallbacks
+ * Tailored static hardware schematics for every asset in the 11-model NetPhantom catalog.
+ * Designed intentionally for non-WebGL / context-loss / explicit static-mode CSS 3D fallbacks
  * with zero horizontal overflow at 360px and 390px viewports.
  */
 export function HardwareSchematicFallback({
@@ -76,6 +76,39 @@ export function HardwareSchematicFallback({
           <div className="flex w-44 items-center justify-between rounded-md border border-white/15 bg-gradient-to-b from-[#1f293d] to-[#0e1420] px-3 py-3 shadow-[0_12px_26px_rgba(0,0,0,0.5)]">
             <span className="font-mono-tech text-[10px] text-[#cbd5e1]">{meta.modelCode}</span>
             <ConnectionStatusLight status={status} />
+          </div>
+        </div>
+      ) : assetId === "NP-3D-CGW-01" ? (
+        /* 2U Dual-Blade Cloud Gateway / Upstream Edge (Simulated / Virtual Edge Only) */
+        <div className="w-full max-w-[330px] overflow-hidden rounded-[8px] border border-[#60a5fa]/30 bg-gradient-to-b from-[#172136] to-[#0b101d] p-3 shadow-[0_14px_32px_rgba(0,0,0,0.62)] sm:max-w-[400px]">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="font-mono-tech text-[9px] uppercase tracking-[0.12em] text-[#93c5fd]">
+              {meta.modelCode} · VIRTUAL EDGE
+            </span>
+            <ConnectionStatusLight status={status} size="sm" />
+          </div>
+          {/* Upper QSFP28 fiber blade */}
+          <div className="flex items-center justify-between gap-1.5 rounded border border-white/10 bg-[#080d18] px-2.5 py-2">
+            {[0, 1, 2, 3].map((idx) => (
+              <div
+                key={idx}
+                className="flex h-5 flex-1 items-center justify-center rounded-[2px] border border-[#60a5fa]/40 bg-[#050811]"
+              >
+                <span
+                  className={cn(
+                    "h-1 w-3 rounded-full",
+                    isOnline && idx < 3 ? "bg-[#38bdf8]" : "bg-[#1e293b]",
+                  )}
+                />
+              </div>
+            ))}
+          </div>
+          {/* Recessed smoked-glass optical bridge */}
+          <div className="my-1.5 h-[2px] w-full rounded-full bg-gradient-to-r from-[#2563eb]/80 via-[#60a5fa]/90 to-[#8b5cf6]/70" />
+          {/* Lower telemetry blade */}
+          <div className="flex items-center justify-between rounded border border-white/10 bg-[#070b14] px-2.5 py-1.5 font-mono-tech text-[9px] text-[#94a3b8]">
+            <span>OPTICAL BRIDGE</span>
+            <span>{status}</span>
           </div>
         </div>
       ) : (

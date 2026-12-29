@@ -11,7 +11,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { HARDWARE_ASSET_LIST, type HardwareAssetId } from "@/components/spatial/hardware-registry";
+import { HARDWARE_ASSET_LIST } from "@/components/spatial/hardware-registry";
 import { GlassInspector, SpatialDivider } from "@/components/spatial/primitives";
 import {
   findLinkStatus,
@@ -309,12 +309,12 @@ export function SpatialInspector({
                     aria-label="Draft 3D hardware profile"
                     onChange={(e) =>
                       onDraftNodeChange(selectedNode.node_key, {
-                        hardware_profile: e.target.value as HardwareAssetId,
+                        hardware_profile: e.target.value as SimHardwareProfileId,
                       })
                     }
                     className="h-8 rounded-lg border border-white/[0.14] bg-[#0b111e] px-2 text-[11.5px] text-white"
                   >
-                    {HARDWARE_ASSET_LIST.map((a) => (
+                    {HARDWARE_ASSET_LIST.filter((a) => !a.simulatedOrVirtualOnly).map((a) => (
                       <option key={a.id} value={a.id}>
                         {a.modelCode}
                       </option>

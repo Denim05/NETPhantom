@@ -432,7 +432,7 @@ export function HardwareCameraControls({
       role="group"
       aria-label="Hardware inspection camera preset"
       className={cn(
-        "inline-flex flex-wrap items-center justify-center gap-1 rounded-full border border-white/[0.14] bg-[#070b14]/88 p-1 backdrop-blur-xl",
+        "inline-flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-full border border-white/[0.14] bg-[#070b14]/88 p-1 backdrop-blur-xl",
         className,
       )}
     >
@@ -445,7 +445,7 @@ export function HardwareCameraControls({
             onClick={() => onChange(preset.id)}
             aria-pressed={active}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono-tech text-[11px] transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#3b82f6]",
+              "inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 font-mono-tech text-[11px] transition-all cursor-pointer sm:min-h-[30px] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#3b82f6]",
               active
                 ? "bg-white/92 font-semibold text-[#090e1a] shadow-sm"
                 : "text-[#cbd5e1] hover:bg-white/[0.08] hover:text-white",

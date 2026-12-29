@@ -17,6 +17,8 @@ export interface NetworkConnectionProps {
   isSelected: boolean;
   isHovered: boolean;
   isHighlighted?: boolean;
+  /** Highlights conduit when part of an observable incident blast_radius.affected_link_ids (ADR-035) */
+  isBlastPath?: boolean;
   dimmed?: boolean;
   reducedMotion: boolean;
   onSelect: (linkId: string, linkKey: string) => void;
@@ -45,6 +47,7 @@ export const NetworkConnection = React.memo(function NetworkConnection({
   isSelected,
   isHovered,
   isHighlighted = false,
+  isBlastPath = false,
   dimmed = false,
   reducedMotion,
   onSelect,
@@ -63,7 +66,8 @@ export const NetworkConnection = React.memo(function NetworkConnection({
     return new THREE.QuadraticBezierCurve3(start, mid, end);
   }, [sourcePos, targetPos]);
 
-  const tubeRadius = isSelected ? 0.068 : isHighlighted || isHovered ? 0.056 : 0.036;
+  const tubeRadius =
+    isSelected || isBlastPath ? 0.068 : isHighlighted || isHovered ? 0.056 : 0.036;
 
   const geometry = React.useMemo(
     () => new THREE.TubeGeometry(curve, 28, tubeRadius, 8, false),
@@ -130,16 +134,18 @@ export const NetworkConnection = React.memo(function NetworkConnection({
         onPointerOut={handlePointerOut}
       >
         <meshStandardMaterial
-          color={isSelected ? "#c4b5fd" : palette.color}
-          emissive={isSelected ? "#8b5cf6" : palette.emissive}
+          color={isSelected ? "#c4b5fd" : isBlastPath ? "#ef4444" : palette.color}
+          emissive={isSelected ? "#8b5cf6" : isBlastPath ? "#dc2626" : palette.emissive}
           emissiveIntensity={
             isSelected
               ? 1.15
-              : health === "UNKNOWN"
-                ? 0.15
-                : health === "DISCONNECTED"
-                  ? 0.45
-                  : 0.65
+              : isBlastPath
+                ? 1.1
+                : health === "UNKNOWN"
+                  ? 0.15
+                  : health === "DISCONNECTED"
+                    ? 0.45
+                    : 0.65
           }
           roughness={0.32}
           metalness={0.4}

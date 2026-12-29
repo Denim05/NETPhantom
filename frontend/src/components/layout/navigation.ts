@@ -128,6 +128,16 @@ export const MOBILE_QUICK_NAV_IDS = ["overview", "sim", "detect", "ai"] as const
 
 export function findNavItem(pathname: string): NavItem {
   if (pathname === "/") return NAV_ITEMS[0];
+  if (pathname.startsWith("/design-lab")) {
+    return {
+      id: "design-lab",
+      label: "Design Lab",
+      shortLabel: "Design Lab",
+      path: "/design-lab",
+      group: "RECORDS & SYSTEM",
+      icon: Settings,
+    };
+  }
   return (
     NAV_ITEMS.find((item) => item.path !== "/" && pathname.startsWith(item.path)) ??
     NAV_ITEMS[0]

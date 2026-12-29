@@ -35,7 +35,11 @@ export default defineConfig({
           if (
             id.includes("node_modules/react/") ||
             id.includes("node_modules/react-dom/") ||
-            id.includes("node_modules/react-router")
+            id.includes("node_modules/react-router") ||
+            id.includes("node_modules/use-sync-external-store") ||
+            id.includes("node_modules/zustand") ||
+            id.includes("node_modules/@tanstack/") ||
+            id.includes("preload-helper")
           ) {
             return "react-vendor";
           }

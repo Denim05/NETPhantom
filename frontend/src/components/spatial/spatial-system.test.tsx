@@ -21,9 +21,9 @@ import {
   TelemetryOverlay,
 } from "./primitives";
 
-describe("NetPhantom Spatial Design System & 10-Asset Hardware Library", () => {
-  it("registers all 10 cohesive hardware models with complete licensing & device-type mapping", () => {
-    expect(HARDWARE_ASSET_LIST).toHaveLength(10);
+describe("NetPhantom Spatial Design System & 11-Asset Hardware Library", () => {
+  it("registers all 11 cohesive hardware models with complete licensing & device-type mapping", () => {
+    expect(HARDWARE_ASSET_LIST).toHaveLength(11);
     for (const asset of HARDWARE_ASSET_LIST) {
       expect(asset.id).toMatch(/^NP-3D-/);
       expect(asset.license).toContain("MIT");
@@ -36,7 +36,7 @@ describe("NetPhantom Spatial Design System & 10-Asset Hardware Library", () => {
     expect(resolveAssetForDeviceType("ENDPOINT")).toBe("NP-3D-LAP-01");
   });
 
-  it("renders tailored accessible static hardware schematics for every one of the 10 assets", () => {
+  it("renders tailored accessible static hardware schematics for every one of the 11 assets", () => {
     for (const asset of HARDWARE_ASSET_LIST) {
       const { unmount } = render(
         <HardwareSchematicFallback assetId={asset.id} status="ONLINE" label={asset.name} />,

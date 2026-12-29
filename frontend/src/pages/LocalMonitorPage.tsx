@@ -98,7 +98,9 @@ export function LocalMonitorPage() {
   const [selectedAgentId, setSelectedAgentId] = React.useState<string>("");
   const [timeWindow, setTimeWindow] = React.useState<TimeWindow>("1h");
   const [cameraPreset, setCameraPreset] = React.useState<SpatialCameraPreset>("overview");
-  const [renderMode, setRenderMode] = React.useState<"3d" | "static">("static");
+  const [renderMode, setRenderMode] = React.useState<"3d" | "static">(() =>
+    typeof window !== "undefined" && window.innerWidth >= 768 ? "3d" : "static",
+  );
   const [enrollOpen, setEnrollOpen] = React.useState(false);
   const [revokeTarget, setRevokeTarget] = React.useState<AgentSummaryResponse | null>(null);
   const [configOpen, setConfigOpen] = React.useState(false);
