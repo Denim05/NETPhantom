@@ -1,0 +1,26 @@
+# NetPhantom — Phase 6.4 Module Integration Specification
+## Wiring All 8 3D Spatial Environments onto Committed Phase 6.3.1 APIs
+
+- **Document ID:** `NP-P64-07` *(Revised for Full 3D Spatial Vision)*
+- **Backend Contract Policy:** **ZERO** new backend endpoints, **ZERO** database migrations, **ZERO** breaking schema changes (`ADR-039`). Every 3D environment and floating spatial HUD binds strictly to committed `/api/v1/*` APIs (`21599ac`).
+
+---
+
+## 1. Complete 8-Module Spatial & API Binding Matrix
+
+| Module / Route | Dedicated 3D Spatial Environment | Bound Committed APIs | Provenance & RBAC Enforcement |
+| :--- | :--- | :--- | :--- |
+| **1. Overview (`/`)** | `OverviewCommandScene` — *Orbital Command Chamber* (Real Local host+gateway + probe-boundary bay + Simulated fleet bay, `frameloop="demand"`) | `GET /api/v1/telemetry/overview`, `/telemetry/series`, `/diagnostics/incidents?limit=10`, `/diagnostics/anomalies?limit=25`, `/simulations/networks`, `/simulations/sessions`, `/realtime/poll` | Real & Simulated bays strictly separated. Demo Sandbox renders frosted amber lock over Real bay and never queries `source_type=REAL_AGENT`. |
+| **2. PhantomDetect (`/detect`)** | `AnomalySignalScene` — *Signal Telemetry Chamber* (Concentric `2σ/3σ/5σ+` rings + anomalous hardware severity pillars, `frameloop="demand"`) | `GET /api/v1/diagnostics/anomalies`, `/anomalies/{id}`, `POST /api/v1/diagnostics/analyze` | Demo Sandbox hard-locked to `SIMULATED_ENGINE`. Displays `N >= 20` cold-start rings & active detector tiers (`RULE_THRESHOLD` / `ZSCORE_FALLBACK` / `ISOLATION_FOREST`). |
+| **3. PhantomAI (`/ai`)** | `DiagnosticBlastScene` — *Forensic Blast-Radius Lab* (`SIMULATED_ENGINE` 3D topology OR `REAL_AGENT` 4-hop `local_nic -> default_gateway -> {dns_resolver, upstream_wan} -> external_target` chain, `frameloop="demand"`) | `GET /api/v1/diagnostics/incidents`, `/incidents/{id}`, `PATCH /incidents/{id}/status`, `POST /incidents/{id}/explain`, `GET/POST /incidents/{id}/chat`, `GET /simulations/networks/{id}`, `GET /settings/system` | Permanent `ADR-031` uncalibrated score label; calm Deterministic Mode banner; clickable `[EV-ID]` links cross-link Tier 4 -> Tier 1 solid dock -> 3D camera node focus; enforces `M63-F07` terminal state UI; marks inferred upstream hops honestly. |
+| **4. Diagnostic History (`/history`)** | `ForensicVaultScene` — *Chronological Forensic Vault* (Perspective 3D Temporal Corridor of obsidian-and-glass incident monoliths, `frameloop="demand"`) | `GET /api/v1/diagnostics/incidents` (paginated & filtered), `GET /api/v1/diagnostics/incidents/{id}/evidence` (Quick Preview Drawer) | Every simulated monolith & ledger row carries explicit `[SIMULATED]` tag (`DEC-006`). Demo Sandbox hides `REAL_AGENT` filter. |
+| **5. PhantomSim (`/sim`)** | `PhantomSimScene` — *Enterprise Spatial Topology Arena* (50-node / 100-link interactive hardware world + Edit Mode + blind `DiagnosticSignalOverlay`) | `GET/POST/PUT/DELETE /api/v1/simulations/networks*`, `/sessions*`, `/faults*`, `GET /diagnostics/anomalies?session_id={id}`, `GET /diagnostics/incidents?session_id={id}` | **Strict `ADR-012`:** `DiagnosticSignalOverlay` consumes ONLY `/api/v1/diagnostics/*` — zero `fault_handle_id`, `fault_type`, or `FaultScenario` inputs. |
+| **6. Local Monitor (`/local-monitor`)** | `SpatialHardwareViewport` — *Flagship Hardware Studio* (`NP-3D-GW-01` / `NP-3D-WS-01` macro plinth, `CAM-01..04`, live LEDs & Orbit Diagnostic Rail) | `GET/POST/PATCH/DELETE /api/v1/agents*`, `GET /telemetry/series?source_type=REAL_AGENT`, `GET /diagnostics/anomalies?source_type=REAL_AGENT`, `GET /diagnostics/incidents?source_type=REAL_AGENT` | Locked via `PermissionGate` in Demo Sandbox (`403`). Zero fake telemetry when offline (`NO ACTIVE AGENT` / `UNMEASURED`, unlit `#334155` LEDs). |
+| **7. Device Center (`/devices`)** | `HardwareShowroomScene` — *3D Hardware Showroom & Fleet Bay* (Interactive studio pedestal across all 11 PBR models + fleet silhouettes, `frameloop="demand"`) | `GET /api/v1/devices`, `GET /api/v1/devices/{id}`, `GET /api/v1/diagnostics/anomalies?device_id={id}` | Strict `REAL_AGENT` vs `SIMULATED_ENGINE` fleet separation; Demo Sandbox restricted to `SIMULATED_ENGINE`. |
+| **8. Settings (`/settings`)** | `SystemCoreScene` — *System Control & Calibration Chamber* (3-module Runtime Core: PostgreSQL 16 + Embarko HTTP Polling + Intelligence Engine, `frameloop="demand"`) | `GET /api/v1/settings/system`, `GET/PATCH /api/v1/settings/preferences`, `GET /api/v1/audit-logs` (Admin only) | Demo Sandbox read-only on preferences (`403` on mutations); Audit Logs strictly Admin-only. |
+
+---
+
+## 2. Realtime Synchronization (Actor-Scoped Embarko HTTP Polling)
+
+Per `ADR-019` and Milestone 6.3.1 (`M63-F02`), `useRealtimePolling` polls ONLY actor-authorized channels (`real:overview:<user_id>` for operators, `real:overview` for admins, `anomalies:SIMULATED_ENGINE` for Demo Sandbox, plus active `sim:session:<id>` / `real:session:<id>`). Fresh events trigger selective TanStack Query invalidation (`["diagnostics"]`, `["telemetry", "overview"]`, `["agents"]`, `["devices"]`) and trigger a single `invalidate()` frame on demand-rendered 3D canvases so hardware LEDs, sigma pillars, and monoliths reflect fresh PostgreSQL truth immediately.
