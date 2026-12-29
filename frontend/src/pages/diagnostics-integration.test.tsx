@@ -135,11 +135,20 @@ describe("Milestone 6.3 Diagnostics Frontend Integration", () => {
 
     renderWithProviders(<PhantomDetectPage />, ["/detect"]);
 
-    expect(await screen.findByText("DNS_RESOLUTION_TIMEOUT")).toBeInTheDocument();
-    expect(screen.getByText("dns-core")).toBeInTheDocument();
+    const anomalyButtons = await screen.findAllByRole(
+      "button",
+      {
+        name: /Dns Resolution Timeout/i,
+      },
+      { timeout: 5000 },
+    );
+    expect(anomalyButtons.length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("dns-core").length).toBeGreaterThanOrEqual(1);
 
-    fireEvent.click(screen.getByText("DNS_RESOLUTION_TIMEOUT"));
-    expect(await screen.findByText(/Anomaly Snapshot: DNS_RESOLUTION_TIMEOUT/i)).toBeInTheDocument();
+    fireEvent.click(anomalyButtons[0]);
+    expect(await screen.findByText(/DNS_RESOLUTION_TIMEOUT · dns-core/i)).toBeInTheDocument();
+    expect((await screen.findAllByText(/dns_failure_flag/i)).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/DNS: TIMEOUT/i)).toBeInTheDocument();
   });
 
   it("renders live incident, uncalibrated score, deterministic explanation, and scoped Q&A on PhantomAIPage", async () => {
@@ -329,7 +338,9 @@ describe("Milestone 6.3 Diagnostics Frontend Integration", () => {
     shouldFail = false;
     fireEvent.click(screen.getByRole("button", { name: /Retry/i }));
 
-    expect(await screen.findByText("DNS_RESOLUTION_TIMEOUT")).toBeInTheDocument();
+    expect(
+      (await screen.findAllByRole("button", { name: /Dns Resolution Timeout/i })).length,
+    ).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/Showing 1–20 of 25/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Next page/i }));
