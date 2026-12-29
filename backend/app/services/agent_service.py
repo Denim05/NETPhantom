@@ -332,6 +332,11 @@ class AgentService:
         if device is None:
             raise NotFoundError("Registered device record for local agent was not found.")
 
+        # Canonical lock order (M63-F04): acquire the parent MonitoringSession FOR UPDATE
+        # row lock BEFORE inserting into network_metrics. Inserting metrics first takes an
+        # implicit FK FOR KEY SHARE lock on monitoring_sessions, which causes a classic
+        # PostgreSQL FOR KEY SHARE -> FOR UPDATE lock-upgrade deadlock when concurrent
+        # ingest_telemetry() requests subsequently enter IntelligenceService.
         sess_res = await self._session.execute(
             select(MonitoringSession)
             .where(
@@ -341,6 +346,7 @@ class AgentService:
             )
             .order_by(MonitoringSession.started_at.desc())
             .limit(1)
+            .with_for_update()
         )
         monitoring_session = sess_res.scalar_one_or_none()
         if monitoring_session is None:
